@@ -107,7 +107,7 @@ const EngineerInvoices = () => {
         engineer_id: engineerRow.id,
         job_id: selectedJobId,
         amount: amt,
-        notes: description.trim() || null,
+        description: description.trim() || null,
         status: "pending",
       } as any);
       if (error) throw error;

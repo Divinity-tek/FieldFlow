@@ -156,6 +156,54 @@ const Invoices = () => {
   const [payMethod, setPayMethod] = useState("Bank transfer");
   const [payRef, setPayRef] = useState("");
 
+  // Send Invoice Email dialog state
+  const [sendDialogInvoice, setSendDialogInvoice] = useState<any>(null);
+  const [mailTo, setMailTo] = useState("");
+  const [mailCc, setMailCc] = useState("");
+  const [mailBcc, setMailBcc] = useState("");
+  const [mailSubject, setMailSubject] = useState("");
+  const [mailBody, setMailBody] = useState("");
+  const [isSendingMail, setIsSendingMail] = useState(false);
+
+  const parseEmailList = (raw: string): string[] =>
+    raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+  const openSendDialog = (inv: any) => {
+    const clientEmail = inv.clients?.contact_email;
+    const partnerEmail = inv.partners?.email;
+    const partnerName = inv.partners?.company_name || inv.branding_company_name || "Our Team";
+    const clientName = inv.clients?.company_name || "Client";
+
+    if (!clientEmail) {
+      toast.error("Client email is not available for this invoice.");
+      return;
+    }
+    if (!partnerEmail) {
+      toast.error("Partner email is not available for this invoice.");
+      return;
+    }
+
+    const formattedTotal = fmtMoney(Number(inv.total || 0), inv.currency || "USD");
+    const dueStr = inv.due_date
+      ? new Date(`${inv.due_date}T00:00:00`).toLocaleDateString()
+      : "upon receipt";
+
+    setSendDialogInvoice(inv);
+    setMailTo(clientEmail);
+    setMailCc("");
+    setMailBcc("");
+    setMailSubject(`Invoice ${inv.invoice_number}${inv.title ? ` — ${inv.title}` : ""}`);
+    setMailBody(
+      `Hi ${clientName},\n\n` +
+      `Please find attached invoice ${inv.invoice_number} for ${formattedTotal}, due ${dueStr}.\n\n` +
+      `If you have any questions regarding this invoice, please reply directly to this email.\n\n` +
+      `Best regards,\n${partnerName}`
+    );
+  };
+
   const { data: invoices = [] } = useQuery({
     queryKey: ["invoices"],
     queryFn: async () => {
@@ -778,21 +826,37 @@ const Invoices = () => {
     return btoa(binary);
   }
 
-  const sendInvoice = async (inv: any) => {
-    const clientEmail = inv.clients?.contact_email;
+  const sendInvoice = async () => {
+    const inv = sendDialogInvoice;
+    if (!inv) return;
+
     const partnerEmail = inv.partners?.email;
     const partnerName = inv.partners?.company_name;
+    const toList = parseEmailList(mailTo);
+    const ccList = parseEmailList(mailCc);
+    const bccList = parseEmailList(mailBcc);
 
-    if (!clientEmail) {
-      toast.error("Client email is not available for this invoice.");
+    if (toList.length === 0) {
+      toast.error("Please enter at least one recipient in 'To'.");
       return;
     }
-
     if (!partnerEmail) {
       toast.error("Partner email is not available for this invoice.");
       return;
     }
+    if (!mailSubject.trim()) {
+      toast.error("Subject cannot be empty.");
+      return;
+    }
 
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const invalidEmails = [...toList, ...ccList, ...bccList].filter((e) => !emailRegex.test(e));
+    if (invalidEmails.length > 0) {
+      toast.error(`Invalid email address: ${invalidEmails[0]}`);
+      return;
+    }
+
+    setIsSendingMail(true);
     try {
       toast.loading("Preparing invoice...", {
         id: `send-invoice-${inv.id}`,
@@ -812,34 +876,27 @@ const Invoices = () => {
       });
 
       // 4. Send PDF through Supabase Edge Function
-      const { data, error } = await supabase.functions.invoke(
-        "send-invoice",
-        {
-          body: {
-            to: clientEmail,
-            from: partnerName
-            ? `${partnerName} <${partnerEmail}>`
-            : partnerEmail,
-            clientName: inv.clients?.company_name,
-            invoiceNumber: inv.invoice_number,
-            fileName: `Invoice_${inv.invoice_number}.pdf`,
-            pdfBase64,
-          },
-        }
-      );
+      const { data, error } = await supabase.functions.invoke("send-invoice", {
+        body: {
+          to: toList.length === 1 ? toList[0] : toList,
+          cc: ccList.length > 0 ? ccList : undefined,
+          bcc: bccList.length > 0 ? bccList : undefined,
+          from: partnerName ? `${partnerName} <${partnerEmail}>` : partnerEmail,
+          subject: mailSubject.trim(),
+          body: mailBody,
+          clientName: inv.clients?.company_name,
+          invoiceNumber: inv.invoice_number,
+          fileName: `Invoice_${inv.invoice_number}.pdf`,
+          pdfBase64,
+        },
+      });
 
-      if (error) {
-        throw error;
-      }
-
+      if (error) throw error;
       if (!data?.success) {
-        throw new Error(
-          data?.error || "Failed to send invoice email"
-        );
+        throw new Error(data?.error || "Failed to send invoice email");
       }
 
-      // 5. Email was successfully sent.
-      // Only NOW mark invoice as sent.
+      // 5. Email was successfully sent — mark invoice as sent
       const { error: updateError } = await supabase
         .from("invoices")
         .update({
@@ -848,29 +905,22 @@ const Invoices = () => {
         })
         .eq("id", inv.id);
 
-      if (updateError) {
-        throw updateError;
-      }
+      if (updateError) throw updateError;
 
-      toast.success(`Invoice sent to ${clientEmail}`, {
+      toast.success(`Invoice sent to ${toList.join(", ")}`, {
         id: `send-invoice-${inv.id}`,
       });
 
-      // Refresh invoice list
-      queryClient.invalidateQueries({
-        queryKey: ["invoices"],
-      });
+      setSendDialogInvoice(null);
+      qc.invalidateQueries({ queryKey: ["invoices"] });
     } catch (error) {
       console.error("Send invoice failed:", error);
-
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Failed to send invoice",
-        {
-          id: `send-invoice-${inv.id}`,
-        }
+        error instanceof Error ? error.message : "Failed to send invoice",
+        { id: `send-invoice-${inv.id}` }
       );
+    } finally {
+      setIsSendingMail(false);
     }
   };
 
@@ -1889,6 +1939,121 @@ const Invoices = () => {
           </DialogContent>
         </Dialog>
 
+        {/* Send Invoice Email Dialog */}
+        <Dialog
+          open={!!sendDialogInvoice}
+          onOpenChange={(o) => {
+            if (!o && !isSendingMail) setSendDialogInvoice(null);
+          }}
+        >
+          <DialogContent className="max-w-xl">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Send className="w-4 h-4" />
+                Send Invoice {sendDialogInvoice?.invoice_number}
+              </DialogTitle>
+            </DialogHeader>
+
+            {sendDialogInvoice && (
+              <div className="space-y-3 text-sm">
+                <div className="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground flex items-center justify-between">
+                  <span>
+                    From:{" "}
+                    <strong className="text-foreground">
+                      {sendDialogInvoice.partners?.company_name
+                        ? `${sendDialogInvoice.partners.company_name} <${sendDialogInvoice.partners.email}>`
+                        : sendDialogInvoice.partners?.email}
+                    </strong>
+                  </span>
+                  <Badge variant="outline" className="text-[10px]">
+                    Attaches Invoice_{sendDialogInvoice.invoice_number}.pdf
+                  </Badge>
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="mail-to">To *</Label>
+                  <Input
+                    id="mail-to"
+                    value={mailTo}
+                    onChange={(e) => setMailTo(e.target.value)}
+                    placeholder="client@example.com (comma-separated for multiple)"
+                    disabled={isSendingMail}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="mail-cc">CC</Label>
+                    <Input
+                      id="mail-cc"
+                      value={mailCc}
+                      onChange={(e) => setMailCc(e.target.value)}
+                      placeholder="accounts@example.com, manager@example.com"
+                      disabled={isSendingMail}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="mail-bcc">BCC</Label>
+                    <Input
+                      id="mail-bcc"
+                      value={mailBcc}
+                      onChange={(e) => setMailBcc(e.target.value)}
+                      placeholder="archive@yourcompany.com"
+                      disabled={isSendingMail}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="mail-subject">Subject *</Label>
+                  <Input
+                    id="mail-subject"
+                    value={mailSubject}
+                    onChange={(e) => setMailSubject(e.target.value)}
+                    placeholder={`Invoice ${sendDialogInvoice.invoice_number}`}
+                    disabled={isSendingMail}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="mail-body">Message</Label>
+                  <Textarea
+                    id="mail-body"
+                    rows={7}
+                    value={mailBody}
+                    onChange={(e) => setMailBody(e.target.value)}
+                    placeholder="Write your message to the client…"
+                    disabled={isSendingMail}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Separate multiple email addresses in To, CC, or BCC with commas.
+                  </p>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setSendDialogInvoice(null)}
+                    disabled={isSendingMail}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={sendInvoice}
+                    disabled={isSendingMail}
+                    className="gap-1.5"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {isSendingMail ? "Sending…" : "Send Invoice"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+
         {/* List */}
         <Card>
           <CardContent className="p-0">
@@ -2028,8 +2193,12 @@ const Invoices = () => {
                           <div className="flex justify-end items-center gap-1 flex-wrap">
                             {inv.status === "draft" && (
                               <>
-                                <Button variant="ghost" size="sm" onClick={() => openEdit(inv)} className="gap-1 text-xs"><Pencil className="w-3 h-3" />Edit</Button>
-                                <Button variant="ghost" size="sm" onClick={() => sendInvoice(inv)} className="gap-1 text-xs"><Send className="w-3 h-3" />Send</Button>
+                                <Button variant="ghost" size="sm" onClick={() => openEdit(inv)} className="gap-1 text-xs">
+                                  <Pencil className="w-3 h-3" />Edit
+                                </Button>
+                                <Button variant="ghost" size="sm" onClick={() => openSendDialog(inv)} className="gap-1 text-xs">
+                                  <Send className="w-3 h-3" />Send
+                                </Button>
                               </>
                             )}
                             {balance > 0 && inv.status !== "draft" && inv.status !== "cancelled" && (

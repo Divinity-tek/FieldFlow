@@ -24,6 +24,7 @@ import PayoutBreakdown from "@/components/payouts/PayoutBreakdown";
 import PayoutStatusBadge from "@/components/payouts/PayoutStatusBadge";
 import PayoutClaimsPanel from "@/components/payouts/PayoutClaimsPanel";
 import JobPayoutTotals from "@/components/payouts/JobPayoutTotals";
+import { FolderOpen } from "lucide-react";
 
 export default function JobDetail() {
   const { id } = useParams<{ id: string }>();
@@ -111,6 +112,22 @@ export default function JobDetail() {
       );
     },
     enabled: !!id,
+  });
+
+  const projectId = (job as any)?.project_id as string | null | undefined;
+
+  const { data: project } = useQuery({
+    queryKey: ["job-project", projectId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("projects")
+        .select("id, name")
+        .eq("id", projectId!)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!projectId,
   });
 
   const { data: reassignments = [] } = useQuery({
@@ -301,6 +318,7 @@ export default function JobDetail() {
             <div><span className="text-muted-foreground">Scheduled:</span> {job.scheduled_at ? format(new Date(job.scheduled_at), "PPp") : "—"}</div>
             <div><span className="text-muted-foreground">Total Price:</span> {job.total_price ? `$${Number(job.total_price).toLocaleString()}` : "—"}</div>
             <div><span className="text-muted-foreground">Geofence:</span> {job.geofence_radius ?? 200}m</div>
+            <div><span className="text-muted-foreground">Project:</span> {project?.name ?? "—"}</div>
           </div>
           {job.description && (
             <div className="text-sm">

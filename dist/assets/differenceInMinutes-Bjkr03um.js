@@ -1,0 +1,1 @@
+import{g as d}from"./getRoundingMethod-Zx2GOaxF.js";import{b as f}from"./en-US-D3r2OGqC.js";import{a as t}from"./formatDistanceToNow-BEAiaJWf.js";function s(n,r,e){const i=t(n,r)/f;return d(e==null?void 0:e.roundingMethod)(i)}export{s as d};

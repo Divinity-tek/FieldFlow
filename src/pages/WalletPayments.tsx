@@ -17,9 +17,10 @@ import { format } from "date-fns";
 import {
   Wallet, ArrowUpRight, ArrowDownLeft, DollarSign, Users, UserCheck,
   Search, Plus, CheckCircle, Clock, AlertCircle, TrendingUp, CreditCard,
-  Building2,
+  Building2, Eye, Landmark, ShieldCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/useAuth";
 
 const txTypeConfig: Record<string, { icon: any; color: string; label: string }> = {
   deposit: { icon: ArrowDownLeft, color: "text-emerald-500", label: "Deposit" },
@@ -40,6 +41,8 @@ const payoutStatusConfig: Record<string, { color: string; label: string }> = {
   rejected: { color: "bg-destructive/10 text-destructive border-destructive/20", label: "Rejected" },
 };
 
+
+
 const WalletPayments = () => {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
@@ -53,6 +56,36 @@ const WalletPayments = () => {
   const [rejectPayout, setRejectPayout] = useState<any>(null);
   const [rejectNotes, setRejectNotes] = useState("");
 
+  const { user } = useAuth();
+
+  const verifyBankDetailsMutation = useMutation({
+    mutationFn: async (bankDetailId: string) => {
+      const { error } = await (supabase as any)
+        .from("engineer_bank_details")
+        .update({
+          verified: true,
+          verified_by: user?.id ?? null,
+          verified_at: new Date().toISOString(),
+        })
+        .eq("id", bankDetailId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Engineer bank details verified");
+      qc.invalidateQueries({
+        queryKey: ["payout-bank-details", selectedPayout?.engineer_id],
+      });
+      qc.invalidateQueries({
+        queryKey: ["my-bank-details", selectedPayout?.engineer_id],
+      });
+    },
+    onError: (e: any) =>
+      toast.error(e?.message || "Failed to verify bank details"),
+  });
+
+  // Inside WalletPayments component state:
+  const [selectedPayout, setSelectedPayout] = useState<any>(null);
+
   // ── Data ──
   const { data: wallets = [] } = useQuery({
     queryKey: ["wallets"],
@@ -60,6 +93,40 @@ const WalletPayments = () => {
       const { data } = await supabase.from("wallets").select("*").order("created_at", { ascending: false });
       return data ?? [];
     },
+  });
+
+  // Fetch engineer bank details for the opened payout
+  const { data: payoutBankDetails, isLoading: bankLoading } = useQuery({
+    queryKey: ["payout-bank-details", selectedPayout?.engineer_id],
+    queryFn: async () => {
+      if (!selectedPayout?.engineer_id) return null;
+      const { data, error } = await (supabase as any)
+        .from("engineer_bank_details")
+        .select("*")
+        .eq("engineer_id", selectedPayout.engineer_id)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!selectedPayout?.engineer_id,
+  });
+
+  // Fetch linked job (and its timestamps) for the opened payout
+  const linkedJobId = selectedPayout?.job_id ?? selectedPayout?.ticket_id ?? null;
+
+  const { data: payoutJob, isLoading: jobLoading } = useQuery({
+    queryKey: ["payout-job-details", linkedJobId],
+    queryFn: async () => {
+      if (!linkedJobId) return null;
+      const { data, error } = await supabase
+        .from("jobs")
+        .select("*")
+        .eq("id", linkedJobId)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!linkedJobId,
   });
 
   const { data: transactions = [] } = useQuery({
@@ -418,54 +485,99 @@ const WalletPayments = () => {
                       {filteredPayouts.map((p: any) => {
                         const cfg = payoutStatusConfig[p.status] || payoutStatusConfig.pending;
                         return (
-                          <tr key={p.id} className="border-b border-border/50 last:border-0 hover:bg-muted/30">
-                            <td className="px-4 py-3 text-xs font-medium text-foreground">{engineerMap.get(p.engineer_id) ?? "Unknown"}</td>
-                            <td className="px-4 py-3 text-xs font-semibold text-right text-foreground">£{Number(p.amount).toFixed(2)}</td>
-                            <td className="px-4 py-3 text-xs text-muted-foreground capitalize">{(p.payout_method ?? "bank_transfer").replace(/_/g, " ")}</td>
+                          <tr
+                            key={p.id}
+                            onClick={() => setSelectedPayout(p)}
+                            className="border-b border-border/50 last:border-0 hover:bg-muted/30 cursor-pointer"
+                          >
+                            <td className="px-4 py-3 text-xs font-medium text-foreground">
+                              {engineerMap.get(p.engineer_id) ?? "Unknown"}
+                            </td>
+                            <td className="px-4 py-3 text-xs font-semibold text-right text-foreground">
+                              £{Number(p.amount).toFixed(2)}
+                            </td>
+                            <td className="px-4 py-3 text-xs text-muted-foreground capitalize">
+                              {(p.payout_method ?? "bank_transfer").replace(/_/g, " ")}
+                            </td>
                             <td className="px-4 py-3">
-                              <Badge variant="outline" className={cn("text-[10px]", cfg.color)}>{cfg.label}</Badge>
+                              <Badge variant="outline" className={cn("text-[10px]", cfg.color)}>
+                                {cfg.label}
+                              </Badge>
                             </td>
                             <td className="px-4 py-3 text-xs text-muted-foreground">{p.notes || "—"}</td>
-                            <td className="px-4 py-3 text-xs text-right text-muted-foreground">{format(new Date(p.created_at), "dd MMM yyyy")}</td>
-                            <td className="px-4 py-3 text-right">
-                              {p.status === "estimated" && (
-                                <Button variant="outline" size="sm" className="h-6 text-[10px]" onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "pending" })}>
-                                  Confirm
+                            <td className="px-4 py-3 text-xs text-right text-muted-foreground">
+                              {format(new Date(p.created_at), "dd MMM yyyy")}
+                            </td>
+                            <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex gap-1 justify-end items-center">
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-6 w-6"
+                                  title="View payout, bank & job details"
+                                  onClick={() => setSelectedPayout(p)}
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
                                 </Button>
-                              )}
-                              {p.status === "pending" && (
-                                <div className="flex gap-1 justify-end">
-                                  <Button variant="outline" size="sm" className="h-6 text-[10px]" onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "processing" })}>
-                                    Process
+                                {p.status === "estimated" && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-6 text-[10px]"
+                                    onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "pending" })}
+                                  >
+                                    Confirm
                                   </Button>
-                                  <Button variant="default" size="sm" className="h-6 text-[10px]" onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "released" })}>
+                                )}
+                                {p.status === "pending" && (
+                                  <>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-6 text-[10px]"
+                                      onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "processing" })}
+                                    >
+                                      Process
+                                    </Button>
+                                    <Button
+                                      variant="default"
+                                      size="sm"
+                                      className="h-6 text-[10px]"
+                                      onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "released" })}
+                                    >
+                                      Release
+                                    </Button>
+                                    <Button
+                                      variant="destructive"
+                                      size="sm"
+                                      className="h-6 text-[10px]"
+                                      onClick={() => setRejectPayout(p)}
+                                    >
+                                      Reject
+                                    </Button>
+                                  </>
+                                )}
+                                {p.status === "processing" && (
+                                  <Button
+                                    variant="default"
+                                    size="sm"
+                                    className="h-6 text-[10px]"
+                                    onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "released" })}
+                                  >
                                     Release
                                   </Button>
-                                </div>
-                              )}
-                              {p.status === "pending" && (
-                                <div className="flex gap-1 justify-end">
-                                  <Button variant="outline" size="sm" className="h-6 text-[10px]" onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "processing" })}>
-                                    Process
+                                )}
+                                {p.status === "released" && (
+                                  <Button
+                                    variant="default"
+                                    size="sm"
+                                    className="h-6 text-[10px]"
+                                    onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "completed" })}
+                                  >
+                                    Mark Complete
                                   </Button>
-                                  <Button variant="default" size="sm" className="h-6 text-[10px]" onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "released" })}>
-                                    Release
-                                  </Button>
-                                  <Button variant="destructive" size="sm" className="h-6 text-[10px]" onClick={() => setRejectPayout(p)}>
-                                    Reject
-                                  </Button>
-                                </div>
-                              )}
-                              {p.status === "processing" && (
-                                <Button variant="default" size="sm" className="h-6 text-[10px]" onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "released" })}>
-                                  Release
-                                </Button>
-                              )}
-                              {p.status === "released" && (
-                                <Button variant="default" size="sm" className="h-6 text-[10px]" onClick={() => updatePayoutMutation.mutate({ id: p.id, status: "completed" })}>
-                                  Mark Complete
-                                </Button>
-                              )}
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -577,6 +689,229 @@ const WalletPayments = () => {
             <Button variant="outline" onClick={() => setRejectPayout(null)}>Cancel</Button>
             <Button variant="destructive" onClick={() => rejectPayoutMutation.mutate()} disabled={rejectPayoutMutation.isPending}>
               {rejectPayoutMutation.isPending ? "Rejecting…" : "Reject Invoice"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Payout Details Dialog (Bank Details + Job Timestamps) */}
+      <Dialog open={!!selectedPayout} onOpenChange={(o) => { if (!o) setSelectedPayout(null); }}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center justify-between gap-2 pr-6">
+              <span>Payout Request Details</span>
+              {selectedPayout && (
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "text-xs",
+                    (payoutStatusConfig[selectedPayout.status] || payoutStatusConfig.pending).color
+                  )}
+                >
+                  {(payoutStatusConfig[selectedPayout.status] || payoutStatusConfig.pending).label}
+                </Badge>
+              )}
+            </DialogTitle>
+            <DialogDescription>
+              {selectedPayout &&
+                `${engineerMap.get(selectedPayout.engineer_id) ?? "Engineer"} · £${Number(selectedPayout.amount).toFixed(2)}`}
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedPayout && (
+            <div className="space-y-4 text-sm">
+              {/* 1. Payout Summary */}
+              <div className="rounded-lg border border-border bg-muted/25 p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Amount</p>
+                  <p className="font-bold text-base">£{Number(selectedPayout.amount).toFixed(2)}</p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Method</p>
+                  <p className="font-medium capitalize">
+                    {(selectedPayout.payout_method ?? "bank_transfer").replace(/_/g, " ")}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">Requested At</p>
+                  <p className="font-medium">
+                    {selectedPayout.created_at
+                      ? format(new Date(selectedPayout.created_at), "dd MMM yyyy, HH:mm")
+                      : "—"}
+                  </p>
+                </div>
+                {selectedPayout.processed_at && (
+                  <div>
+                    <p className="text-[11px] text-muted-foreground">Processed / Completed At</p>
+                    <p className="font-medium">
+                      {format(new Date(selectedPayout.processed_at), "dd MMM yyyy, HH:mm")}
+                    </p>
+                  </div>
+                )}
+                {selectedPayout.notes && (
+                  <div className="col-span-2 sm:col-span-3">
+                    <p className="text-[11px] text-muted-foreground">Notes</p>
+                    <p className="text-xs mt-0.5">{selectedPayout.notes}</p>
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Engineer Bank Details */}
+              <div className="rounded-lg border border-border p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
+                    <Landmark className="w-3.5 h-3.5 text-primary" /> Engineer Bank Details
+                  </h4>
+
+                  {payoutBankDetails && (
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "text-[10px] gap-1",
+                          payoutBankDetails.verified
+                            ? "text-emerald-600 border-emerald-500/30 bg-emerald-500/10"
+                            : "text-amber-600 border-amber-500/30 bg-amber-500/10"
+                        )}
+                      >
+                        <ShieldCheck className="w-3 h-3" />
+                        {payoutBankDetails.verified ? "Verified" : "Unverified"}
+                      </Badge>
+
+                      {!payoutBankDetails.verified && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-6 text-[11px] gap-1 border-emerald-500/40 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300"
+                          disabled={verifyBankDetailsMutation.isPending}
+                          onClick={() => verifyBankDetailsMutation.mutate(payoutBankDetails.id)}
+                        >
+                          <CheckCircle className="w-3 h-3" />
+                          {verifyBankDetailsMutation.isPending ? "Verifying…" : "Verify Bank Details"}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {bankLoading ? (
+                  <p className="text-xs text-muted-foreground py-2">Loading bank details…</p>
+                ) : !payoutBankDetails ? (
+                  <p className="text-xs text-destructive py-2">
+                    This engineer has not submitted their bank details yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <div>
+                      <span className="text-muted-foreground block">Account Holder</span>
+                      <span className="font-medium">{payoutBankDetails.account_holder_name}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Bank Name</span>
+                      <span className="font-medium">{payoutBankDetails.bank_name}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Country / Currency</span>
+                      <span className="font-medium">
+                        {payoutBankDetails.country_code} · {payoutBankDetails.currency}
+                      </span>
+                    </div>
+                    {payoutBankDetails.iban && (
+                      <div>
+                        <span className="text-muted-foreground block">IBAN</span>
+                        <span className="font-mono font-medium">{payoutBankDetails.iban}</span>
+                      </div>
+                    )}
+                    {payoutBankDetails.account_number && (
+                      <div>
+                        <span className="text-muted-foreground block">Account Number</span>
+                        <span className="font-mono font-medium">{payoutBankDetails.account_number}</span>
+                      </div>
+                    )}
+                    {payoutBankDetails.local_bank_code && (
+                      <div>
+                        <span className="text-muted-foreground block">
+                          {payoutBankDetails.local_bank_code_type
+                            ? payoutBankDetails.local_bank_code_type.replace(/_/g, " ").toUpperCase()
+                            : "Local Bank Code"}
+                        </span>
+                        <span className="font-mono font-medium">{payoutBankDetails.local_bank_code}</span>
+                      </div>
+                    )}
+                    {payoutBankDetails.swift_bic && (
+                      <div>
+                        <span className="text-muted-foreground block">SWIFT / BIC</span>
+                        <span className="font-mono font-medium">{payoutBankDetails.swift_bic}</span>
+                      </div>
+                    )}
+                    {payoutBankDetails.additional_notes && (
+                      <div className="sm:col-span-2">
+                        <span className="text-muted-foreground block">Additional Notes</span>
+                        <span>{payoutBankDetails.additional_notes}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Job Details & All Timestamps */}
+              <div className="rounded-lg border border-border p-3.5 space-y-2.5">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-primary" /> Job &amp; Activity Timestamps
+                </h4>
+
+                {!linkedJobId ? (
+                  <p className="text-xs text-muted-foreground py-1">No specific job linked to this payout.</p>
+                ) : jobLoading ? (
+                  <p className="text-xs text-muted-foreground py-2">Loading job timestamps…</p>
+                ) : !payoutJob ? (
+                  <p className="text-xs text-muted-foreground py-1">Linked job record not found.</p>
+                ) : (
+                  <div className="space-y-3 text-xs">
+                    <div className="flex items-center justify-between border-b border-border/60 pb-2">
+                      <div>
+                        <p className="font-semibold text-foreground">{payoutJob.title}</p>
+                        <p className="text-muted-foreground">{payoutJob.location}</p>
+                      </div>
+                      <Badge variant="outline" className="capitalize">
+                        {String(payoutJob.status || "").replace(/_/g, " ")}
+                      </Badge>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {[
+                        { label: "Created At", value: payoutJob.created_at },
+                        { label: "Scheduled At", value: payoutJob.scheduled_at },
+                        { label: "Assigned At", value: (payoutJob as any).assigned_at },
+                        { label: "Accepted At", value: (payoutJob as any).accepted_at },
+                        { label: "En Route / Arrived At", value: (payoutJob as any).arrived_at },
+                        { label: "Started At", value: payoutJob.started_at },
+                        { label: "Completed At", value: payoutJob.completed_at },
+                        { label: "Last Updated At", value: payoutJob.updated_at },
+                      ]
+                        .filter((ts) => Boolean(ts.value))
+                        .map((ts) => (
+                          <div
+                            key={ts.label}
+                            className="flex items-center justify-between rounded bg-muted/40 px-2.5 py-1.5"
+                          >
+                            <span className="text-muted-foreground">{ts.label}</span>
+                            <span className="font-mono font-medium text-foreground">
+                              {format(new Date(ts.value), "dd MMM yyyy, HH:mm:ss")}
+                            </span>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSelectedPayout(null)}>
+              Close
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -9,6 +9,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/useAuth";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useRequireEngineerBankDetails } from "@/hooks/useRequireEngineerBankDetails";
 
 export interface AppLayoutProps {
   children: ReactNode;
@@ -170,6 +171,7 @@ const PAGE_HINTS: Record<string, { description: string; tips: string[] }> = {
 
 const AppLayout = ({ children, title, subtitle }: AppLayoutProps) => {
   const { user } = useAuth();
+  const { isMissingBankDetails } = useRequireEngineerBankDetails();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -222,7 +224,7 @@ const AppLayout = ({ children, title, subtitle }: AppLayoutProps) => {
                   tips={hint.tips}
                 />
               )}
-              {children}
+              {isMissingBankDetails && title !== "Bank Details" ? null : children}
             </main>
           </div>
           <HelpPanel open={helpOpen} onClose={() => setHelpOpen(false)} />

@@ -150,13 +150,31 @@ const EngineerBankDetails = () => {
     onSuccess: () => {
       toast.success("Bank details saved");
       qc.invalidateQueries({ queryKey: ["my-bank-details", engineerRow?.id] });
+      qc.invalidateQueries({ queryKey: ["engineer-has-bank-details", user?.id] });
     },
     onError: (e: any) => toast.error(e.message || "Failed to save bank details"),
   });
 
+  
+
   return (
+    
     <AppLayout title="Bank Details" subtitle="Add your payout information — used for job invoice payments">
       <div className="space-y-6 max-w-2xl">
+
+        {!isLoading && !existing && (
+          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 flex items-start gap-3">
+            <Info className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold text-foreground">
+                Action Required: Complete Your Payout Bank Details
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Please submit your bank account information before accessing your dashboard and jobs.
+              </p>
+            </div>
+          </div>
+        )}
         {existing && (
           <div className="rounded-xl border border-border/50 bg-card/95 backdrop-blur-sm shadow-card p-4 flex items-center gap-3">
             {existing.verified ? (

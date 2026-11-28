@@ -1,4 +1,6 @@
+// @ts-nocheck -- Deno resolves URL imports at runtime.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+// @ts-ignore Deno resolves this URL import at runtime.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { aiChatCompletion } from "../_shared/ai.ts";
 

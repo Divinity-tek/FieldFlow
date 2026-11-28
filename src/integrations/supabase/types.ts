@@ -4874,6 +4874,7 @@ export type Database = {
           platform_split_percent: number
           previous_engineer_ids: string[]
           priority: Database["public"]["Enums"]["job_priority"]
+          project_id: string | null
           reassign_count: number
           reassign_grace_minutes: number
           region_id: string | null
@@ -4926,6 +4927,7 @@ export type Database = {
           platform_split_percent?: number
           previous_engineer_ids?: string[]
           priority?: Database["public"]["Enums"]["job_priority"]
+          project_id?: string | null
           reassign_count?: number
           reassign_grace_minutes?: number
           region_id?: string | null
@@ -4978,6 +4980,7 @@ export type Database = {
           platform_split_percent?: number
           previous_engineer_ids?: string[]
           priority?: Database["public"]["Enums"]["job_priority"]
+          project_id?: string | null
           reassign_count?: number
           reassign_grace_minutes?: number
           region_id?: string | null
@@ -5004,6 +5007,13 @@ export type Database = {
             columns: ["engineer_id"]
             isOneToOne: false
             referencedRelation: "engineers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "jobs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
             referencedColumns: ["id"]
           },
           {
@@ -8757,6 +8767,9 @@ export type Database = {
         | "associate_coordinator"
         | "service_desk"
         | "recruiter"
+        | "hr"
+        | "account_manager"
+        | "project_director"
       client_portal_role: "owner" | "approver" | "viewer"
       estimate_status:
         | "draft"
@@ -8783,6 +8796,7 @@ export type Database = {
         | "failed"
         | "released"
         | "estimated"
+        | "rejected"
       receipt_kind: "invoice_payment" | "standalone"
       tax_mode: "single" | "dual_split" | "compound" | "per_line"
       ticket_category: "complaint" | "support" | "billing" | "general"
@@ -8937,6 +8951,9 @@ export const Constants = {
         "associate_coordinator",
         "service_desk",
         "recruiter",
+        "hr",
+        "account_manager",
+        "project_director",
       ],
       client_portal_role: ["owner", "approver", "viewer"],
       estimate_status: [
@@ -8966,6 +8983,7 @@ export const Constants = {
         "failed",
         "released",
         "estimated",
+        "rejected",
       ],
       receipt_kind: ["invoice_payment", "standalone"],
       tax_mode: ["single", "dual_split", "compound", "per_line"],

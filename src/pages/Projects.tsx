@@ -127,6 +127,18 @@ const Projects = () => {
     },
   });
 
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("projects").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      toast.success("Project deleted successfully");
+    },
+    onError: (e: any) => toast.error(e.message ?? "Failed to delete project"),
+  });
+
   const totalSites = projects.reduce((s, p) => s + (p.total_sites || 0), 0);
   const totalDevices = projects.reduce((s, p) => s + (p.total_devices || 0), 0);
   const totalBudget = projects.reduce((s, p) => s + Number(p.budget || 0), 0);
@@ -324,7 +336,7 @@ const Projects = () => {
                                 Edit
                               </DropdownMenuItem>
 
-                              <DropdownMenuItem>
+                          {/*    <DropdownMenuItem>
                                 <Eye className="mr-2 h-4 w-4" />
                                 View
                               </DropdownMenuItem>
@@ -332,9 +344,13 @@ const Projects = () => {
                               <DropdownMenuItem>
                                 <Copy className="mr-2 h-4 w-4" />
                                 Duplicate
-                              </DropdownMenuItem>
+                              </DropdownMenuItem> */}
 
-                              <DropdownMenuItem className="text-destructive">
+                              <DropdownMenuItem className="text-destructive cursor-pointer" onClick={() => {
+                                    if (window.confirm("Are you sure you want to delete this project?")) {
+                                      remove.mutate(p.id);
+                                    }
+                                  }}>
                                 <Trash2 className="mr-2 h-4 w-4" />
                                 Delete
                               </DropdownMenuItem>

@@ -67,7 +67,7 @@ const Jobs = () => {
   const [editJob, setEditJob] = useState<any>(null);
   const [page, setPage] = useState(0);
   const [showNewJob, setShowNewJob] = useState(false);
-  const [newJob, setNewJob] = useState({ title: "", service_type: "", client_id: "", location: "", priority: "medium" as JobPriority, description: "", geofence_radius: "200", currency: currency.code });
+  const [newJob, setNewJob] = useState({ title: "", service_type: "", client_id: "", project_id: "", location: "", priority: "medium" as JobPriority, description: "", geofence_radius: "200", currency: currency.code });
   const [newJobErrors, setNewJobErrors] = useState<Record<string, string>>({});
   const [openEngineerPickerId, setOpenEngineerPickerId] = useState<string | null>(null);
   const pageSize = 20;
@@ -91,6 +91,23 @@ const Jobs = () => {
       return data ?? [];
     },
   });
+
+  const { data: projects = [] } = useQuery({
+    queryKey: ["admin-jobs-projects"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("projects")
+        .select("id, name, client_id")
+        .order("name");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const projectMap = useMemo(
+    () => new Map(projects.map((p: any) => [p.id, p.name])),
+    [projects]
+  );
 
   const { data: engineers = [] } = useQuery({
     queryKey: ["admin-jobs-engineers"],
@@ -291,6 +308,7 @@ const Jobs = () => {
         title: newJob.title.trim(),
         service_type: newJob.service_type.trim(),
         client_id: newJob.client_id,
+        project_id: newJob.project_id || null,
         location: newJob.location.trim(),
         priority: newJob.priority,
         description: newJob.description.trim() || null,
@@ -303,7 +321,7 @@ const Jobs = () => {
       queryClient.invalidateQueries({ queryKey: ["admin-jobs"] });
       toast.success("Job created");
       setShowNewJob(false);
-      setNewJob({ title: "", service_type: "", client_id: "", location: "", priority: "medium", description: "", geofence_radius: "200", currency: currency.code });
+      setNewJob({ title: "", service_type: "", client_id: "", project_id: "", location: "", priority: "medium", description: "", geofence_radius: "200", currency: currency.code });
       setNewJobErrors({});
     },
     onError: () => toast.error("Failed to create job"),
@@ -321,13 +339,15 @@ const Jobs = () => {
         description: job.description,
         service_type: job.service_type,
         client_id: job.client_id,
+        project_id: job.project_id ?? null,
         location: job.location,
         priority: job.priority,
         geofence_radius: job.geofence_radius,
         region_id: job.region_id,
         latitude: job.latitude,
         longitude: job.longitude,
-      }).select("id").single();
+        currency: job.currency,
+      } as any).select("id").single();
       if (error) throw error;
       return data;
     },
@@ -846,7 +866,7 @@ const Jobs = () => {
                 </Select>
               </div>
             </div>
-            <div>
+            {/* <div>
               <Label className="text-sm">Client <span className="text-destructive">*</span></Label>
               <Select value={newJob.client_id} onValueChange={(v) => setNewJob(f => ({ ...f, client_id: v }))}>
                 <SelectTrigger className="mt-1"><SelectValue placeholder="Select client..." /></SelectTrigger>
@@ -857,6 +877,65 @@ const Jobs = () => {
                 </SelectContent>
               </Select>
               {newJobErrors.client_id && <p className="text-xs text-destructive mt-1">{newJobErrors.client_id}</p>}
+            </div> */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <Label className="text-sm">Project</Label>
+                <Select
+                  value={newJob.project_id || "none"}
+                  onValueChange={(v) => {
+                    if (v === "none") {
+                      setNewJob((f) => ({ ...f, project_id: "" }));
+                      return;
+                    }
+                    const selectedProject = projects.find((p: any) => p.id === v);
+                    setNewJob((f) => ({
+                      ...f,
+                      project_id: v,
+                      client_id:
+                        !f.client_id && selectedProject?.client_id
+                          ? selectedProject.client_id
+                          : f.client_id,
+                    }));
+                  }}
+                >
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="No project" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No project</SelectItem>
+                    {projects.map((p: any) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div>
+                <Label className="text-sm">
+                  Client <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  value={newJob.client_id}
+                  onValueChange={(v) => setNewJob((f) => ({ ...f, client_id: v }))}
+                >
+                  <SelectTrigger className="mt-1">
+                    <SelectValue placeholder="Select client..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {clients.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.company_name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {newJobErrors.client_id && (
+                  <p className="text-xs text-destructive mt-1">{newJobErrors.client_id}</p>
+                )}
+              </div>
             </div>
             <div>
               <Label className="text-sm">Location <span className="text-destructive">*</span></Label>

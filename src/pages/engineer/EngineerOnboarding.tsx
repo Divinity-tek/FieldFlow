@@ -41,7 +41,7 @@ const EngineerOnboarding = () => {
   const [step, setStep] = useState(0);
   const [category, setCategory] = useState("");
   const [skills, setSkills] = useState<string[]>([]);
-  const [hourlyRate, setHourlyRate] = useState("");
+  // const [hourlyRate, setHourlyRate] = useState("");
   const [location, setLocation] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -52,26 +52,60 @@ const EngineerOnboarding = () => {
   const canProceed = () => {
     if (step === 0) return !!category;
     if (step === 1) return skills.length > 0;
-    if (step === 2) return !!hourlyRate && Number(hourlyRate) > 0 && !!location.trim();
+    // if (step === 2) return !!hourlyRate && Number(hourlyRate) > 0 && !!location.trim();
     return false;
   };
 
+  // const handleFinish = async () => {
+  //   if (!user) return;
+  //   setSaving(true);
+  //   try {
+  //     const { error } = await supabase.from("engineers").insert({
+  //       user_id: user.id,
+  //       specialty: category,
+  //       skills,
+  //       hourly_rate: Number(hourlyRate),
+  //       location: location.trim(),
+  //       is_available: true,
+  //     });
+  //     if (error) throw error;
+  //     toast.success("Welcome aboard! Your profile is set up.");
+  //     navigate("/engineer", { replace: true });
+  //   } catch (err: any) {
+  //     toast.error(err.message ?? "Failed to save profile");
+  //   } finally {
+  //     setSaving(false);
+  //   }
+  // };
+
   const handleFinish = async () => {
-    if (!user) return;
+    if (!user) {
+      toast.error("Please log in first");
+      return;
+    }
+
     setSaving(true);
+
     try {
-      const { error } = await supabase.from("engineers").insert({
-        user_id: user.id,
-        specialty: category,
-        skills,
-        hourly_rate: Number(hourlyRate),
-        location: location.trim(),
-        is_available: true,
-      });
+      const { data, error } = await supabase
+        .from("engineers")
+        .insert({
+          user_id: user.id,
+          specialty: category,
+          skills,
+          // hourly_rate: Number(hourlyRate),
+          location: location.trim(),
+          is_available: true,
+        })
+        .select();
+
       if (error) throw error;
+
       toast.success("Welcome aboard! Your profile is set up.");
       navigate("/engineer", { replace: true });
+
     } catch (err: any) {
+      console.error("Engineer profile error:", err);
       toast.error(err.message ?? "Failed to save profile");
     } finally {
       setSaving(false);
@@ -179,7 +213,7 @@ const EngineerOnboarding = () => {
 
             <Card>
               <CardContent className="p-5 space-y-5">
-                <div className="space-y-2">
+                {/* <div className="space-y-2">
                   <Label className="flex items-center gap-2 text-sm font-medium">
                     <DollarSign className="w-4 h-4 text-muted-foreground" /> Hourly Rate (USD)
                   </Label>
@@ -190,7 +224,7 @@ const EngineerOnboarding = () => {
                     value={hourlyRate}
                     onChange={(e) => setHourlyRate(e.target.value)}
                   />
-                </div>
+                </div> */}
                 <div className="space-y-2">
                   <Label className="flex items-center gap-2 text-sm font-medium">
                     <MapPin className="w-4 h-4 text-muted-foreground" /> Service Location
