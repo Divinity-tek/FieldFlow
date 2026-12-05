@@ -1,0 +1,1 @@
+import{o as e}from"./formatDistanceToNow-D5TvR5Px.js";import{t}from"./isSameDay-DEmOGqED.js";function n(n){return t(n,e(n))}export{n as t};

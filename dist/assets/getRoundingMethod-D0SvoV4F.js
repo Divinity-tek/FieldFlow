@@ -1,0 +1,1 @@
+import{d as e}from"./en-US-BredjjhR.js";function t(t,n){let r=e(t),i=e(n),a=r.getTime()-i.getTime();return a<0?-1:a>0?1:a}function n(e){return t=>{let n=(e?Math[e]:Math.trunc)(t);return n===0?0:n}}export{t as n,n as t};

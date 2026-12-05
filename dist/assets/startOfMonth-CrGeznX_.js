@@ -1,0 +1,1 @@
+import{d as e}from"./en-US-BredjjhR.js";import{t}from"./addDays-DQlmhFmp.js";function n(e,n){let r=n*7;return t(e,r)}function r(t){let n=e(t);return n.setDate(1),n.setHours(0,0,0,0),n}export{n,r as t};

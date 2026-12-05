@@ -1,0 +1,1 @@
+import{t as e}from"./getRoundingMethod-D0SvoV4F.js";import{a as t}from"./en-US-BredjjhR.js";import{i as n}from"./formatDistanceToNow-D5TvR5Px.js";function r(r,i,a){let o=n(r,i)/t;return e(a?.roundingMethod)(o)}export{r as t};

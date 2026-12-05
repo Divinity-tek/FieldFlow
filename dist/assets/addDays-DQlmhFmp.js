@@ -1,0 +1,1 @@
+import{d as e,u as t}from"./en-US-BredjjhR.js";function n(n,r){let i=e(n);return isNaN(r)?t(n,NaN):(r&&i.setDate(i.getDate()+r),i)}export{n as t};

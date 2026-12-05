@@ -1,0 +1,1 @@
+import{An as e}from"./index-Dlil9tLX.js";import{c as t,l as n,o as r,s as i}from"./leaflet-DSQcO0kc.js";function a(e,t,n){t.center!==n.center&&e.setLatLng(t.center),t.radius!=null&&t.radius!==n.radius&&e.setRadius(t.radius)}var o=e(n(),1),s=r(function({center:e,children:n,...r},a){let s=new o.CircleMarker(e,r);return i(s,t(a,{overlayContainer:s}))},a);export{a as n,s as t};

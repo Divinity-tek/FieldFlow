@@ -1,1 +1,0 @@
-import{a as o}from"./addDays-te2RkZXP.js";import{t as r}from"./en-US-D3r2OGqC.js";function d(a,t){const s=t*7;return o(a,s)}function f(a){const t=r(a);return t.setDate(1),t.setHours(0,0,0,0),t}export{d as a,f as s};
