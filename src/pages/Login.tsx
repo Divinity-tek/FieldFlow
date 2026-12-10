@@ -12,7 +12,8 @@ const ROLE_META: Record<string, { label: string; desc: string }> = {
   client: { label: "Client", desc: "Request services" },
   engineer: { label: "Engineer", desc: "Field operations" },
   partner: { label: "Partner", desc: "Client referrals" },
-  recruiter: { label: "Recruiter", desc: "Nominate candidates" }
+  recruiter: { label: "Recruiter", desc: "Nominate candidates" },
+  employee: { label: "Employee", desc: "Internal operations" },
 };
 const roles = SELF_SIGNUP_ROLES.map((value) => ({ value, ...ROLE_META[value] }));
 

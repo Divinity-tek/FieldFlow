@@ -7,7 +7,9 @@ import { jsPDF } from "jspdf";
 export type TaxMode = "single" | "dual_split" | "compound" | "per_line";
 
 export interface FinLineItem {
+  name?: string | null;
   description: string;
+  service_date?: string | null;
   quantity: number;
   unit_price: number;
   total?: number;
@@ -58,7 +60,6 @@ export function computeTotals(input: TaxInput): TaxResult {
     let sum1 = 0, sum2 = 0;
     for (const li of input.lineItems || []) {
       const lineTotal = Number(li.total ?? li.quantity * li.unit_price) || 0;
-      // Apply discount proportionally
       const lineNet = subtotal > 0 ? lineTotal * (1 - discPct / 100) : 0;
       sum1 += lineNet * ((Number(li.tax1_rate) || 0) / 100);
       sum2 += lineNet * ((Number(li.tax2_rate) || 0) / 100);
@@ -152,6 +153,7 @@ export interface DocBuildInput {
   // Parties
   from?: PartyInfo;
   to?: PartyInfo;
+  ship_to?: string | null;
   // Linked source (e.g. invoice from estimate)
   linkedRef?: { kind: DocKind; number: string } | null;
   // Payment terms shown above the notes block
@@ -171,6 +173,14 @@ const KIND_LABEL: Record<DocKind, string> = {
   receipt: "RECEIPT",
 };
 
+function formatLineDate(raw?: string | null): string {
+  if (!raw) return "—";
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? new Date(`${raw}T00:00:00`)
+    : new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? raw : parsed.toLocaleDateString();
+}
+
 export async function buildDocHtml(d: DocBuildInput): Promise<string> {
   const cur = d.currency || "USD";
   const fmt = (v: any) => fmtMoney(Number(v) || 0, cur);
@@ -185,8 +195,13 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
   const due = d.due_date ? new Date(d.due_date).toLocaleDateString() : "";
   const paid = d.paid_at ? new Date(d.paid_at).toLocaleDateString() : "";
 
-  const lineRows = (d.lineItems || [])
-    .filter((li) => (li.description || "").trim())
+  const visibleItems = (d.lineItems || []).filter(
+    (li) => (li.name || "").trim() || (li.description || "").trim()
+  );
+  const hasLineDates = visibleItems.some((li) => Boolean((li.service_date || "").trim()));
+  const tableColSpan = hasLineDates ? 6 : 5;
+
+  const lineRows = visibleItems
     .map((li, i) => {
       const qty = Number(li.quantity) || 0;
       const up = Number(li.unit_price) || 0;
@@ -196,14 +211,29 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
         if (li.tax1_rate) taxBits.push(`${d.tax1_label || "Tax"} ${li.tax1_rate}%`);
         if (li.tax2_rate) taxBits.push(`${d.tax2_label || "Tax 2"} ${li.tax2_rate}%`);
       }
+
+      const itemName = (li.name || "").trim();
+      const itemDesc = (li.description || "").trim();
+      const itemBodyHtml = itemName
+        ? `<div class="item-name">${esc(itemName)}</div>${
+            itemDesc ? `<div class="item-subdesc">${esc(itemDesc)}</div>` : ""
+          }`
+        : esc(itemDesc);
+
       return `<tr>
         <td class="num">${i + 1}</td>
-        <td class="desc">${esc(li.description)}${taxBits.length ? `<div class="tax-tags">${taxBits.map(esc).join(" • ")}</div>` : ""}</td>
-        <td class="right">${qty}${li.unit ? ` <span style="color:#666;font-size:0.85em">${esc(String(li.unit))}</span>` : ""}</td>
+        <td class="desc">${itemBodyHtml}${
+        taxBits.length ? `<div class="tax-tags">${taxBits.map(esc).join(" • ")}</div>` : ""
+      }</td>
+        ${hasLineDates ? `<td class="date">${esc(formatLineDate(li.service_date))}</td>` : ""}
+        <td class="right">${qty}${
+        li.unit ? ` <span style="color:#666;font-size:0.85em">${esc(String(li.unit))}</span>` : ""
+      }</td>
         <td class="right">${fmt(up)}</td>
         <td class="right">${fmt(tot)}</td>
       </tr>`;
-    }).join("");
+    })
+    .join("");
 
   const totalsRows: string[] = [];
   totalsRows.push(`<tr><td>Subtotal</td><td class="right">${fmt(d.subtotal)}</td></tr>`);
@@ -266,6 +296,15 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
       ${p.email ? `<div class="muted">${esc(p.email)}</div>` : ""}
       ${p.phone ? `<div class="muted">${esc(p.phone)}</div>` : ""}
     </div>` : "";
+
+  const trimmedShipTo = (d.ship_to || "").trim();
+  const shipToBlock = trimmedShipTo
+    ? `
+    <div class="party">
+      <div class="party-label">Ship To</div>
+      <div class="muted pre">${esc(trimmedShipTo)}</div>
+    </div>`
+    : "";
 
   const statusBadge = d.status ? `<span class="badge">${esc(String(d.status).toUpperCase())}</span>` : "";
   const linkRef = d.linkedRef ? `<div class="muted small">From ${esc(d.linkedRef.kind)} ${esc(d.linkedRef.number)}</div>` : "";
@@ -354,7 +393,8 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
   .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 18px; margin: 14px 0 4px; font-size: 12px; }
   .meta-grid .label { color: #64748b; text-transform: uppercase; font-size: 10px; letter-spacing: .5px; }
   .meta-grid .value { color: #0f172a; font-weight: 600; }
-  .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 22px 0 8px; }
+  .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin: 22px 0 8px; }
+  .parties.has-ship-to { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .party-label { color: #64748b; text-transform: uppercase; font-size: 10px; letter-spacing: .5px; margin-bottom: 4px; }
   .party-name { font-weight: 700; color: #0f172a; font-size: 14px; }
   .muted { color: #64748b; font-size: 12px; }
@@ -365,6 +405,7 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
   table.lines { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; table-layout: fixed; }
   table.lines col.c-num { width: 28px; }
   table.lines col.c-desc { width: auto; }
+  table.lines col.c-date { width: 88px; }
   table.lines col.c-qty { width: 60px; }
   table.lines col.c-rate { width: 95px; }
   table.lines col.c-amt { width: 110px; }
@@ -372,8 +413,11 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
   table.lines thead th.right { text-align: right; }
   table.lines tbody td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: top; word-wrap: break-word; overflow-wrap: anywhere; line-height: 1.4; }
   table.lines tbody td.right { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.lines tbody td.date { white-space: nowrap; font-size: 12px; color: #475569; }
   table.lines tbody td.num { color: #94a3b8; width: 28px; }
   table.lines tbody td.desc { white-space: normal; word-break: break-word; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; max-width: 0; }
+  .item-name { font-weight: 600; color: #0f172a; }
+  .item-subdesc { font-size: 12px; color: #475569; margin-top: 2px; }
   .tax-tags { font-size: 11px; color: #64748b; margin-top: 2px; }
   .totals-row { margin-top: 16px; display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: end; }
   .totals { display: flex; justify-content: flex-end; }
@@ -407,7 +451,6 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
   .block, .notes, .signature, .totals-row, .party, table.totals-tbl, table.totals-tbl tr, table.totals-tbl tbody, .footer { page-break-inside: avoid; break-inside: avoid; }
   .header { page-break-after: avoid; break-after: avoid; }
   h1, h2, h3, .title, .block-title { page-break-after: avoid; break-after: avoid; }
-  /* Keep totals + payment terms grouped with at least the previous content */
   .totals-row { page-break-before: auto; break-before: auto; page-break-inside: avoid; break-inside: avoid; }
   .signature { page-break-before: auto; break-before: auto; page-break-inside: avoid; break-inside: avoid; }
   @page { size: A4; margin: 14mm 12mm; }
@@ -416,7 +459,6 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
     body { margin: 0; }
     .page { box-shadow: none; margin: 0; padding: 0; max-width: 100%; width: 100%; }
     a { color: inherit; text-decoration: none; }
-    /* Force a clean break if a row would be cut — browsers honor avoid on tr above. */
     table.lines { page-break-inside: auto; break-inside: auto; }
     table.lines tbody { page-break-inside: auto; break-inside: auto; }
   }
@@ -434,7 +476,6 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
     <div class="doc-meta">
       <p class="doc-label">${docLabel}</p>
       ${d.number ? `<div class="doc-num">${esc(d.number)}</div>` : ""}
-      ${statusBadge}
       ${linkRef}
     </div>
   </div>
@@ -447,17 +488,30 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
     ${d.title ? `<div><div class="label">Reference</div><div class="value">${esc(d.title)}</div></div>` : ""}
   </div>
 
-  <div class="parties">
+  <div class="parties${trimmedShipTo ? " has-ship-to" : ""}">
     ${partyBlock("From", d.from)}
     ${partyBlock(d.kind === "receipt" ? "Received From" : "Bill To", d.to)}
+    ${shipToBlock}
   </div>
 
   ${lineRows ? `
   <div class="lines-wrap">
   <table class="lines">
-    <colgroup><col class="c-num"/><col class="c-desc"/><col class="c-qty"/><col class="c-rate"/><col class="c-amt"/></colgroup>
+    <colgroup>
+      <col class="c-num"/>
+      <col class="c-desc"/>
+      ${hasLineDates ? `<col class="c-date"/>` : ""}
+      <col class="c-qty"/>
+      <col class="c-rate"/>
+      <col class="c-amt"/>
+    </colgroup>
     <thead><tr>
-      <th>#</th><th>Description</th><th class="right">Qty</th><th class="right">Rate</th><th class="right">Amount</th>
+      <th>#</th>
+      <th>Item / Description</th>
+      ${hasLineDates ? `<th>Date</th>` : ""}
+      <th class="right">Qty</th>
+      <th class="right">Rate</th>
+      <th class="right">Amount</th>
     </tr></thead>
     <tbody>${lineRows}</tbody>
   </table>
@@ -481,15 +535,10 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
 </div>
 <script>
 (function(){
-  // A4 printable area at 96dpi with 14mm/12mm margins ≈ 703 x 1056 px.
-  // These are conservative fallbacks; actual values are measured at runtime
-  // from the document's CSS environment via a 1mm probe.
   var MAX_W = 703;
   var MAX_H = 1056;
+  var COL_SPAN = ${tableColSpan};
 
-  // Measure real px-per-mm and derive printable height from the @page rule
-  // (size: A4; margin: 14mm 12mm). This avoids drift between the constant
-  // and the browser's actual layout, which is what produced blank bands.
   function getPageMetrics(){
     var probe = document.createElement('div');
     probe.style.cssText = 'position:absolute;left:-9999px;top:-9999px;height:100mm;width:100mm;';
@@ -506,9 +555,6 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
     return { pxPerMm: pxPerMm, pageH: pageH, contentH: contentH, contentW: contentW, marginV: marginV };
   }
 
-  // Legibility floor: never shrink below 80% of base (≈10.4px on 13px base).
-  // Once the floor is reached, allow wrapping inside line cells so content keeps
-  // fitting horizontally without becoming too small to read.
   var MIN_SCALE = 0.8;
   function fitWidth(page){
     var scale = 1;
@@ -528,8 +574,6 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
       for (var j=0;j<cells.length;j++){ cells[j].style.padding = (8*scale).toFixed(1)+'px '+(10*scale).toFixed(1)+'px'; }
     }
     if (hitFloor) {
-      // Pin to the minimum readable scale and let description cells wrap cleanly
-      // instead of shrinking text further. Numeric cells stay on a single line.
       scale = MIN_SCALE;
       page.style.fontSize = (scale * 100).toFixed(1) + '%';
       var cells2 = page.querySelectorAll('table.lines th, table.lines td');
@@ -550,14 +594,12 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
     return scale;
   }
 
-  // Insert explicit page-break spacers before any line-row that would cross a page boundary.
   function paginateRows(page, metrics){
     var rows = page.querySelectorAll('table.lines tbody tr');
     if (!rows.length) return;
     page.querySelectorAll('.pb-spacer').forEach(function(n){ n.remove(); });
     var pageTop = page.getBoundingClientRect().top;
     var contentH = metrics.contentH;
-    // Bottom safety margin scales with px-per-mm so it stays ~2mm regardless of DPI.
     var safety = Math.max(4, metrics.pxPerMm * 2);
     for (var i=0;i<rows.length;i++){
       var r = rows[i];
@@ -566,13 +608,11 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
       var bottomOnPage = topOnPage + rect.height;
       if (bottomOnPage > contentH - safety) {
         var remaining = contentH - topOnPage;
-        // Cap to remaining space (no extra padding) so we never produce a
-        // visible blank band larger than the actual gap to the page edge.
         var h = Math.max(0, remaining - 1);
         var spacer = document.createElement('tr');
         spacer.className = 'pb-spacer';
         var td = document.createElement('td');
-        td.colSpan = 5;
+        td.colSpan = COL_SPAN;
         td.style.padding = '0';
         td.style.border = '0';
         td.style.height = h + 'px';
@@ -584,10 +624,6 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
     }
   }
 
-  // Push atomic blocks (totals row, signature, footer) onto a fresh page if they
-  // would otherwise straddle a page boundary. Spacer height is the *exact*
-  // remaining space on the current page (measured, not constant-based) so we
-  // don't introduce blank bands on the next page.
   function paginateBlocks(page, metrics){
     page.querySelectorAll('.pb-block-spacer').forEach(function(n){ n.remove(); });
     var pageTop = page.getBoundingClientRect().top;
@@ -598,11 +634,9 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
       var blocks = page.querySelectorAll(selectors[s]);
       for (var i=0;i<blocks.length;i++){
         var el = blocks[i];
-        // Skip blocks that already follow a forced break (no measurable gap).
         var rect = el.getBoundingClientRect();
         var topOnPage = ((rect.top - pageTop) % contentH + contentH) % contentH;
         var bottomOnPage = topOnPage + rect.height;
-        // Only intervene if the block fits on its own page AND currently straddles.
         if (rect.height < contentH - safety && bottomOnPage > contentH - safety) {
           var remaining = contentH - topOnPage;
           var h = Math.max(0, remaining - 1);
@@ -623,7 +657,6 @@ export async function buildDocHtml(d: DocBuildInput): Promise<string> {
     var page = document.querySelector('.page');
     if (!page) return;
     var metrics = getPageMetrics();
-    // Keep MAX_W/MAX_H in sync with measured values for fitWidth's loop.
     MAX_W = metrics.contentW;
     MAX_H = metrics.contentH;
     fitWidth(page);
@@ -682,7 +715,6 @@ export async function generateDocPdfBlob(d: DocBuildInput): Promise<Blob> {
       throw new Error("Could not access PDF document");
     }
 
-    // Wait for images such as the company logo to load.
     const images = Array.from(doc.images);
 
     await Promise.all(
@@ -700,7 +732,6 @@ export async function generateDocPdfBlob(d: DocBuildInput): Promise<Blob> {
       )
     );
 
-    // Allow the pagination/fit scripts in buildDocHtml() to finish.
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() =>
         requestAnimationFrame(() => resolve())
@@ -729,11 +760,6 @@ export async function generateDocPdfBlob(d: DocBuildInput): Promise<Blob> {
     const pageWidth = 210;
     const pageHeight = 297;
 
-    // const imgWidth = pageWidth;
-    // const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-    // The rendered invoice is one tall canvas.
-    // Slice it into A4-sized sections.
     const pxPerMm = canvas.width / pageWidth;
     const pageHeightPx = Math.floor(pageHeight * pxPerMm);
 
@@ -813,7 +839,6 @@ export async function openDocPdf(d: DocBuildInput) {
 export async function openMultiDocPdf(docs: DocBuildInput[]) {
   if (!docs?.length) throw new Error("No documents to print.");
   const htmls = await Promise.all(docs.map((d) => buildDocHtml(d)));
-  // Extract <body> innerHTML and <style> from each, concatenate with page breaks.
   const parser = new DOMParser();
   const styles: string[] = [];
   const bodies: string[] = [];
@@ -822,7 +847,6 @@ export async function openMultiDocPdf(docs: DocBuildInput[]) {
     doc.querySelectorAll("style").forEach((s) => styles.push(s.innerHTML));
     bodies.push(doc.body.innerHTML);
   });
-  // Dedupe identical style blocks
   const uniqueStyles = Array.from(new Set(styles)).join("\n");
   const combined = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Invoices (${docs.length})</title>
 <style>${uniqueStyles}

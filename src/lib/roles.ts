@@ -1,6 +1,6 @@
 import type { Database } from "@/integrations/supabase/types";
 
-export type AppRole = Database["public"]["Enums"]["app_role"];
+export type AppRole = Database["public"]["Enums"]["app_role"] | "employee";
 
 /**
  * Highest-privilege first. Used to deterministically resolve a single
@@ -9,9 +9,13 @@ export type AppRole = Database["public"]["Enums"]["app_role"];
  */
 const ROLE_PRIORITY: AppRole[] = [
   "admin",
+  "project_director",
   "team_lead",
+  "account_manager",
+  "hr",
   "service_desk",
   "associate_coordinator",
+  "employee",
   "partner",
   "engineer",
   "client",
@@ -32,20 +36,28 @@ export function homeRouteForRole(role: AppRole | null | undefined): string {
   switch (role) {
     case "admin":
       return "/dashboard";
+    case "project_director":
+      return "/projects";
     case "team_lead":
       return "/teamlead";
+    case "account_manager":
+      return "/customer-portal";
+    case "hr":
+      return "/talent-pool";
+    case "service_desk":
+      return "/service-desk";
+    case "associate_coordinator":
+      return "/coordinator";
+    case "employee":
+      return "/employee";
+    case "partner":
+      return "/partner";
     case "engineer":
       return "/engineer/dashboard";
     case "client":
       return "/client";
-    case "partner":
-      return "/partner";
-    case "associate_coordinator":
-      return "/coordinator";
-    case "service_desk":
-      return "/service-desk";
     case "recruiter":
-      return "/recruiter";  
+      return "/recruiter";
     default:
       return "/";
   }
@@ -53,7 +65,14 @@ export function homeRouteForRole(role: AppRole | null | undefined): string {
 
 /**
  * Roles a user is allowed to self-assign at signup. Privileged roles
- * (admin, team_lead, service_desk, associate_coordinator) must be granted by
- * an administrator and are enforced server-side by the handle_new_user trigger.
+ * (admin, project_director, team_lead, account_manager, hr, service_desk,
+ * associate_coordinator) must be granted by an administrator and are
+ * enforced server-side by the handle_new_user trigger.
  */
-export const SELF_SIGNUP_ROLES: AppRole[] = ["client", "engineer", "partner", "recruiter"];
+export const SELF_SIGNUP_ROLES: AppRole[] = [
+  "client",
+  "engineer",
+  "partner",
+  "recruiter",
+  "employee",
+];

@@ -230,6 +230,242 @@ const App = () => (
                 <Route path="/purchase-orders" element={<RoleGuard allowedRoles={["admin", "team_lead"]}><PurchaseOrders /></RoleGuard>} />
                 {/* <Route path="/reports" element={<RoleGuard allowedRoles={["admin", "team_lead"]}><ReportsBuilder /></RoleGuard>} /> */}
 
+                {/* Admin + Team Lead + Employee operational routes */}
+                <Route
+                  path="/employee"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "employee"]}>
+                      <Navigate to="/jobs" replace />
+                    </RoleGuard>
+                  }
+                />
+
+                <Route
+                  path="/projects"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "team_lead", "associate_coordinator", "employee"]}>
+                      <Projects />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/projects/:projectId"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "team_lead", "associate_coordinator", "employee"]}>
+                      <ProjectDetails />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/jobs"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "team_lead", "associate_coordinator", "service_desk", "employee"]}>
+                      <Jobs />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/jobs/:id"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "team_lead", "associate_coordinator", "partner", "employee"]}>
+                      <JobDetail />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/dispatch-tickets"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "team_lead", "engineer", "associate_coordinator", "service_desk", "employee"]}>
+                      <DispatchTickets />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/timesheets"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "team_lead", "employee"]}>
+                      <Timesheets />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/site-surveys"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "team_lead", "employee"]}>
+                      <SiteSurveys />
+                    </RoleGuard>
+                  }
+                />
+
+                {/* Projects & Rollouts */}
+                <Route
+                  path="/projects"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "project_director", "team_lead", "associate_coordinator", "employee"]}>
+                      <Projects />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/projects/:projectId"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "project_director", "team_lead", "associate_coordinator", "employee"]}>
+                      <ProjectDetails />
+                    </RoleGuard>
+                  }
+                />
+
+                {/* Analytics, Financials, Jobs & Quotes */}
+                <Route
+                  path="/analytics"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "project_director"]}>
+                      <Analytics />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/financials"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "project_director"]}>
+                      <Financials />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/jobs"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "project_director", "team_lead", "associate_coordinator", "service_desk", "employee"]}>
+                      <Jobs />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/jobs/:id"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "project_director", "team_lead", "associate_coordinator", "partner", "employee"]}>
+                      <JobDetail />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/estimates"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "project_director", "team_lead", "account_manager", "associate_coordinator"]}>
+                      <Estimates />
+                    </RoleGuard>
+                  }
+                />
+
+
+                {/* Admin + Account Manager routes */}
+                <Route
+                  path="/customer-portal"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "account_manager"]}>
+                      <CustomerPortal />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/partners"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "account_manager"]}>
+                      <Partners />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/estimate-templates"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "project_director", "team_lead", "account_manager", "associate_coordinator"]}>
+                      <EstimateTemplates />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/invoices"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "account_manager", "service_desk"]}>
+                      <Invoices />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/invoices/preview"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "account_manager"]}>
+                      <InvoicePreview />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/invoices/preview/:idOrNumber"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "account_manager"]}>
+                      <InvoicePreview />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/receipts"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "account_manager"]}>
+                      <Receipts />
+                    </RoleGuard>
+                  }
+                />
+
+                {/* Admin + HR routes */}
+                <Route
+                  path="/talent-pool"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "hr", "team_lead"]}>
+                      <TalentPool />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/engineers"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "hr", "project_director", "team_lead", "associate_coordinator"]}>
+                      <Engineers />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/compliance"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "hr", "team_lead"]}>
+                      <ComplianceTracker />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/timesheets"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "hr", "team_lead", "employee"]}>
+                      <Timesheets />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/admin/engineer-approvals"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "hr"]}>
+                      <EngineerApprovals />
+                    </RoleGuard>
+                  }
+                />
+                <Route
+                  path="/admin/identity-verification"
+                  element={
+                    <RoleGuard allowedRoles={["admin", "hr"]}>
+                      <IdentityVerification />
+                    </RoleGuard>
+                  }
+                />
+
                 {/* Admin + Team Lead + Engineer shared routes */}
                 {/* <Route path="/custom-forms" element={<RoleGuard allowedRoles={["admin", "team_lead", "engineer"]}><CustomForms /></RoleGuard>} /> */}
                 <Route path="/dispatch-tickets" element={<RoleGuard allowedRoles={["admin", "team_lead", "engineer", "associate_coordinator", "service_desk"]}><DispatchTickets /></RoleGuard>} />

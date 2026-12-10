@@ -350,6 +350,105 @@ const recruiterSections: NavSection[] = [
   },
 ];
 
+const employeeSections: NavSection[] = [
+  {
+    title: "Workspace",
+    items: [
+      { label: "Jobs", icon: Briefcase, path: "/jobs", hint: "View and manage active service jobs" },
+      { label: "Dispatch Tickets", icon: Ticket, path: "/dispatch-tickets", hint: "View and update dispatch tickets" },
+      { label: "Projects & Rollouts", icon: FolderKanban, path: "/projects", hint: "Track multi-site projects and milestones" },
+      { label: "Site Surveys", icon: ClipboardCheck, path: "/site-surveys", hint: "Pre-job site assessments and checklists" },
+      { label: "Timesheets", icon: Clock, path: "/timesheets", hint: "Log and review work hours" },
+    ],
+  },
+  {
+    title: "Communication",
+    items: [
+      { label: "Team Chat", icon: MessageSquare, path: "/internal-chat", hint: "Internal team messaging" },
+      { label: "Notifications", icon: Bell, path: "/notifications", hint: "Alerts and updates" },
+    ],
+  },
+];
+
+const projectDirectorSections: NavSection[] = [
+  {
+    title: "Program Delivery",
+    items: [
+      { label: "Projects & Rollouts", icon: FolderKanban, path: "/projects", hint: "Multi-site project tracking, milestones, devices, and budget" },
+      { label: "Dispatch Tickets", icon: Briefcase, path: "/jobs", hint: "Oversee service jobs across active rollouts" },
+      { label: "Engineers", icon: UserCheck, path: "/engineers", hint: "View field engineer allocation and availability" },
+      { label: "Analytics", icon: BarChart3, path: "/analytics", hint: "Delivery metrics and operational benchmarks" },
+    ],
+  },
+  {
+    title: "Commercial",
+    items: [
+      { label: "Sales Quotes", icon: FileText, path: "/estimates", hint: "Review and manage project estimates" },
+      { label: "Financials", icon: CreditCard, path: "/financials", hint: "Revenue, expenses, and P&L tracking" },
+    ],
+  },
+  {
+    title: "Communication",
+    items: [
+      { label: "Team Chat", icon: MessageSquare, path: "/internal-chat", hint: "Internal team messaging" },
+      { label: "Notifications", icon: Bell, path: "/notifications", hint: "Alerts and updates" },
+    ],
+  },
+];
+
+const accountManagerSections: NavSection[] = [
+  {
+    title: "Accounts & Partners",
+    items: [
+      { label: "Customer Portal", icon: Building2, path: "/customer-portal", hint: "Manage client entities, tax details, and orders" },
+      { label: "Partners", icon: Users, path: "/partners", hint: "Manage partner accounts and referrals" },
+      { label: "Active Jobs", icon: Briefcase, path: "/jobs", hint: "Monitor client service delivery" },
+    ],
+  },
+  {
+    title: "Billing & Quotes",
+    items: [
+      { label: "Sales Quotes", icon: FileText, path: "/estimates", hint: "Create and send client estimates" },
+      { label: "Quote Templates", icon: LayoutTemplate, path: "/estimate-templates", hint: "Reusable estimate presets" },
+      { label: "Invoices", icon: Receipt, path: "/invoices", hint: "Generate invoices and track payments" },
+      { label: "Receipts", icon: Receipt, path: "/receipts", hint: "Payment receipts and acknowledgements" },
+    ],
+  },
+  {
+    title: "Communication",
+    items: [
+      { label: "Team Chat", icon: MessageSquare, path: "/internal-chat", hint: "Internal team messaging" },
+      { label: "Notifications", icon: Bell, path: "/notifications", hint: "Alerts and updates" },
+    ],
+  },
+];
+
+const hrSections: NavSection[] = [
+  {
+    title: "People & Onboarding",
+    items: [
+      { label: "Talent Pool", icon: UserSearch, path: "/talent-pool", hint: "Source and evaluate engineering talent" },
+      { label: "Engineers", icon: UserCheck, path: "/engineers", hint: "Directory of active field engineers" },
+      { label: "Engineer Approvals", icon: ShieldCheck, path: "/admin/engineer-approvals", hint: "Review and approve new engineer applications" },
+      { label: "Identity Verification", icon: Shield, path: "/admin/identity-verification", hint: "Verify engineer ID documents and selfies" },
+    ],
+  },
+  {
+    title: "Compliance & Time",
+    items: [
+      { label: "Compliance", icon: ShieldCheck, path: "/compliance", hint: "Certifications, insurance & background checks" },
+      { label: "Timesheets", icon: Clock, path: "/timesheets", hint: "Review staff and engineer work hours" },
+    ],
+  },
+  {
+    title: "Communication",
+    items: [
+      { label: "Team Chat", icon: MessageSquare, path: "/internal-chat", hint: "Internal team messaging" },
+      { label: "Notifications", icon: Bell, path: "/notifications", hint: "Alerts and updates" },
+    ],
+  },
+];
+
 interface AppSidebarProps {
   mobileOpen: boolean;
   onMobileClose: () => void;
@@ -400,6 +499,10 @@ const AppSidebar = ({ mobileOpen, onMobileClose }: AppSidebarProps) => {
     : userRole === "associate_coordinator" ? coordinatorSections
     : userRole === "service_desk" ? serviceDeskSections
     : userRole === "recruiter" ? recruiterSections
+    : userRole === "employee" ? employeeSections
+    : userRole === "project_director" ? projectDirectorSections
+    : userRole === "account_manager" ? accountManagerSections
+    : userRole === "hr" ? hrSections
     : userRole === "admin" ? adminSections
     : []; // unknown / still loading — render skeleton below
 
@@ -451,7 +554,19 @@ const AppSidebar = ({ mobileOpen, onMobileClose }: AppSidebarProps) => {
 
       return { internal: internalCount, external: externalCount };
     },
-    enabled: !!user?.id && (sections === adminSections || userRole === "team_lead"),
+    enabled:
+      !!user?.id &&
+      (sections === adminSections ||
+        userRole === "team_lead" ||
+        userRole === "employee" ||
+        userRole === "associate_coordinator" ||
+        userRole === "service_desk" ||
+        userRole === "engineer" ||
+        userRole === "recruiter" ||
+        userRole === "project_director" ||
+        userRole === "account_manager" ||
+        userRole === "hr"),
+    staleTime: 10000,
     refetchInterval: 15000,
   });
 

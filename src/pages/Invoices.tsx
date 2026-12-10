@@ -28,9 +28,17 @@ const statusColors: Record<string, string> = {
   cancelled: "bg-muted text-muted-foreground line-through",
 };
 
-const emptyLine = (): FinLineItem & { id: string } => ({
+type InvoiceLineRow = FinLineItem & {
+  id: string;
+  name?: string;
+  service_date?: string;
+};
+
+const emptyLine = (): InvoiceLineRow => ({
   id: crypto.randomUUID(),
+  name: "",
   description: "",
+  service_date: "",
   quantity: 1,
   unit_price: 0,
   total: 0,
@@ -129,7 +137,7 @@ const Invoices = () => {
   const [taxPreset, setTaxPreset] = useState<string>("none");
   const [discountPercent, setDiscountPercent] = useState("0");
   const [notes, setNotes] = useState("");
-  const [lineItems, setLineItems] = useState<(FinLineItem & { id: string })[]>([emptyLine()]);
+  // const [lineItems, setLineItems] = useState<(FinLineItem & { id: string })[]>([emptyLine()]);
   const [estimateId, setEstimateId] = useState<string | null>(null);
   const [estimateLinkActive, setEstimateLinkActive] = useState(false);
 
@@ -164,6 +172,9 @@ const Invoices = () => {
   const [mailSubject, setMailSubject] = useState("");
   const [mailBody, setMailBody] = useState("");
   const [isSendingMail, setIsSendingMail] = useState(false);
+
+  const [shipTo, setShipTo] = useState("");
+  const [lineItems, setLineItems] = useState<InvoiceLineRow[]>([emptyLine()]);
 
   const parseEmailList = (raw: string): string[] =>
     raw
@@ -473,7 +484,11 @@ const Invoices = () => {
   const resetForm = () => {
     setShowEditor(false);
     setEditingId(null);
-    setClientId(""); setPartnerId("none"); setTitle(""); setCurrency("USD");
+    setClientId("");
+    setPartnerId("none");
+    setTitle("");
+    setShipTo("");
+    setCurrency("USD");
     const today = new Date();
 
     const todayYear = today.getFullYear();
@@ -497,6 +512,7 @@ const Invoices = () => {
     setClientId(inv.client_id);
     setPartnerId(inv.partner_id || "none");
     setTitle(inv.title || "");
+    setShipTo(inv.ship_to || "");
     setCurrency(inv.currency || "USD");
     setPurchaseOrderNumber(inv.purchase_order_number || "");
 
@@ -563,7 +579,7 @@ const Invoices = () => {
       .from("invoice_line_items").select("*").eq("invoice_id", inv.id).order("sort_order");
     setLineItems(
       (items && items.length ? items : []).map((it: any) => ({
-        id: it.id, description: it.description, quantity: Number(it.quantity), unit_price: Number(it.unit_price),
+        id: it.id, name: it.name || "", description: it.description, quantity: Number(it.quantity), unit_price: Number(it.unit_price),
         total: Number(it.total), tax1_rate: Number(it.tax1_rate || 0), tax2_rate: Number(it.tax2_rate || 0),
       }))
     );
@@ -574,13 +590,14 @@ const Invoices = () => {
   const upsertMutation = useMutation({
     mutationFn: async () => {
       if (!clientId) throw new Error("Select a client");
-      const visibleItems = lineItems.filter((li) => li.description.trim());
+      const visibleItems = lineItems.filter((li) => li.name?.trim() || li.description.trim());
       if (!visibleItems.length) throw new Error("Add at least one line item");
 
       const payload: any = {
         client_id: clientId,
         partner_id: partnerId === "none" ? null : partnerId,
         title: title.trim() || null,
+        ship_to: shipTo.trim() || null,
         currency,
         due_date: dueDate || null,
         purchase_order_number: purchaseOrderNumber.trim() || null,
@@ -614,7 +631,9 @@ const Invoices = () => {
       }
       const items = visibleItems.map((li, i) => ({
         invoice_id: id!,
+        name: li.name?.trim().slice(0, 200) || null,
         description: li.description.trim().slice(0, 500),
+        service_date: li.service_date || null,
         quantity: Number(li.quantity) || 0,
         unit_price: Number(li.unit_price) || 0,
         total: (Number(li.quantity) || 0) * (Number(li.unit_price) || 0),
@@ -987,6 +1006,7 @@ const Invoices = () => {
         phone: inv.clients?.contact_phone,
         address: inv.clients?.address,
       },
+      ship_to: inv.ship_to || null,
       linkedRef: inv.estimate_id && inv.estimates?.estimate_number
         ? { kind: "estimate" as const, number: inv.estimates.estimate_number } : null,
       payment_terms: inv.due_date
@@ -1258,6 +1278,19 @@ const Invoices = () => {
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="inv-ship-to">Ship To Address</Label>
+                  </div>
+                  <Textarea
+                    id="inv-ship-to"
+                    rows={2}
+                    value={shipTo}
+                    onChange={(e) => setShipTo(e.target.value)}
+                    placeholder="Shipping / site delivery address (if different from billing address)…"
+                    maxLength={500}
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1340,37 +1373,129 @@ const Invoices = () => {
               {/* Line items */}
               <div className="space-y-2">
                 <Label>Line Items</Label>
-                {lineItems.map((li, idx) => (
-                  <div key={li.id} className="grid grid-cols-12 gap-2 items-start">
-                    <Input className="col-span-5" placeholder="Description"
-                      value={li.description}
-                      onChange={(e) => setLineItems(p => p.map(x => x.id === li.id ? { ...x, description: e.target.value } : x))} />
-                    <Input className="col-span-2" type="number" min={0} step={0.01} placeholder="Qty"
-                      value={li.quantity}
-                      onChange={(e) => setLineItems(p => p.map(x => x.id === li.id ? { ...x, quantity: Number(e.target.value) } : x))} />
-                    <Input className="col-span-2" type="number" min={0} step={0.01} placeholder="Rate"
-                      value={li.unit_price}
-                      onChange={(e) => setLineItems(p => p.map(x => x.id === li.id ? { ...x, unit_price: Number(e.target.value) } : x))} />
-                    <div className="col-span-2 text-sm font-medium pt-2 text-right tabular-nums">
-                      {fmtMoney((Number(li.quantity) || 0) * (Number(li.unit_price) || 0), currency)}
+                {lineItems.map((li) => (
+                  <div
+                    key={li.id}
+                    className="rounded-md border border-border/70 bg-muted/15 p-2.5 space-y-2"
+                  >
+                    <div className="grid grid-cols-12 gap-2 items-center">
+                      <Input
+                        className="col-span-5"
+                        placeholder="Item name *"
+                        value={li.name || ""}
+                        onChange={(e) =>
+                          setLineItems((p) =>
+                            p.map((x) => (x.id === li.id ? { ...x, name: e.target.value } : x))
+                          )
+                        }
+                      />
+                      <Input
+                        className="col-span-3"
+                        type="date"
+                        aria-label="Line item date"
+                        value={li.service_date || ""}
+                        onChange={(e) =>
+                          setLineItems((p) =>
+                            p.map((x) => (x.id === li.id ? { ...x, service_date: e.target.value } : x))
+                          )
+                        }
+                      />
+                      <Input
+                        className="col-span-1"
+                        type="number"
+                        min={0}
+                        step={0.01}
+                        placeholder="Qty"
+                        value={li.quantity}
+                        onChange={(e) =>
+                          setLineItems((p) =>
+                            p.map((x) => (x.id === li.id ? { ...x, quantity: Number(e.target.value) } : x))
+                          )
+                        }
+                      />
+                      <Input
+                        className="col-span-2"
+                        type="number"
+                        min={0}
+                        step={0.01}
+                        placeholder="Rate"
+                        value={li.unit_price}
+                        onChange={(e) =>
+                          setLineItems((p) =>
+                            p.map((x) => (x.id === li.id ? { ...x, unit_price: Number(e.target.value) } : x))
+                          )
+                        }
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="col-span-1"
+                        onClick={() => setLineItems((p) => p.filter((x) => x.id !== li.id))}
+                        aria-label="Remove item"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
                     </div>
-                    <Button variant="ghost" size="icon" className="col-span-1"
-                      onClick={() => setLineItems(p => p.filter(x => x.id !== li.id))} aria-label="Remove">
-                      <Trash2 className="w-4 h-4" />
-                    </Button>
-                    {taxEnabled && taxMode === "per_line" && (
-                      <>
-                        <Input className="col-span-3 col-start-6" type="number" min={0} step={0.01} placeholder={`${tax1Label} %`}
-                          value={li.tax1_rate}
-                          onChange={(e) => setLineItems(p => p.map(x => x.id === li.id ? { ...x, tax1_rate: Number(e.target.value) } : x))} />
-                        <Input className="col-span-3" type="number" min={0} step={0.01} placeholder={`${tax2Label} %`}
-                          value={li.tax2_rate}
-                          onChange={(e) => setLineItems(p => p.map(x => x.id === li.id ? { ...x, tax2_rate: Number(e.target.value) } : x))} />
-                      </>
-                    )}
+
+                    <div className="grid grid-cols-12 gap-2 items-center">
+                      <Input
+                        className={taxEnabled && taxMode === "per_line" ? "col-span-6" : "col-span-9"}
+                        placeholder="Description / details (optional)"
+                        value={li.description}
+                        onChange={(e) =>
+                          setLineItems((p) =>
+                            p.map((x) => (x.id === li.id ? { ...x, description: e.target.value } : x))
+                          )
+                        }
+                      />
+                      {taxEnabled && taxMode === "per_line" && (
+                        <>
+                          <Input
+                            className="col-span-2"
+                            type="number"
+                            min={0}
+                            step={0.01}
+                            placeholder={`${tax1Label} %`}
+                            value={li.tax1_rate}
+                            onChange={(e) =>
+                              setLineItems((p) =>
+                                p.map((x) => (x.id === li.id ? { ...x, tax1_rate: Number(e.target.value) } : x))
+                              )
+                            }
+                          />
+                          <Input
+                            className="col-span-2"
+                            type="number"
+                            min={0}
+                            step={0.01}
+                            placeholder={`${tax2Label} %`}
+                            value={li.tax2_rate}
+                            onChange={(e) =>
+                              setLineItems((p) =>
+                                p.map((x) => (x.id === li.id ? { ...x, tax2_rate: Number(e.target.value) } : x))
+                              )
+                            }
+                          />
+                        </>
+                      )}
+                      <div
+                        className={`${
+                          taxEnabled && taxMode === "per_line" ? "col-span-2" : "col-span-3"
+                        } text-xs font-semibold text-right tabular-nums pr-1`}
+                      >
+                        {fmtMoney((Number(li.quantity) || 0) * (Number(li.unit_price) || 0), currency)}
+                      </div>
+                    </div>
                   </div>
                 ))}
-                <Button variant="outline" size="sm" onClick={() => setLineItems(p => [...p, emptyLine()])} className="gap-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setLineItems((p) => [...p, emptyLine()])}
+                  className="gap-1"
+                >
                   <Plus className="w-3 h-3" /> Add Item
                 </Button>
               </div>

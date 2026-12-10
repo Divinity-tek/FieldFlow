@@ -30,6 +30,7 @@ export function useUserRole() {
   const isAssociateCoordinator = role === "associate_coordinator";
   const isServiceDesk = role === "service_desk";
   const isRecruiter = role === "recruiter";
+  const isEmployee = role === "employee";
 
   const hasAccess = (allowedRoles: AppRole[]) => (role ? allowedRoles.includes(role) : false);
 
@@ -46,6 +47,7 @@ export function useUserRole() {
     isAssociateCoordinator,
     isServiceDesk,
     isRecruiter,
+    isEmployee,
     hasAccess,
     getDefaultRoute,
   };

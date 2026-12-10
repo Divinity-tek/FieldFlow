@@ -17,10 +17,12 @@ import { format } from "date-fns";
 import {
   Wallet, ArrowUpRight, ArrowDownLeft, DollarSign, Users, UserCheck,
   Search, Plus, CheckCircle, Clock, AlertCircle, TrendingUp, CreditCard,
-  Building2, Eye, Landmark, ShieldCheck,
+  Building2, Eye, Landmark, ShieldCheck, FileDown, FileText, Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
+import { formatEngineerInvoiceNumber, generateEngineerInvoicePdfBlob } from "../lib/engineerInvoicePdf.ts";
+import { generateSvrPdfBlob } from "@/lib/svrPdf";
 
 const txTypeConfig: Record<string, { icon: any; color: string; label: string }> = {
   deposit: { icon: ArrowDownLeft, color: "text-emerald-500", label: "Deposit" },
@@ -82,6 +84,122 @@ const WalletPayments = () => {
     onError: (e: any) =>
       toast.error(e?.message || "Failed to verify bank details"),
   });
+
+  const [downloadingInvId, setDownloadingInvId] = useState<string | null>(null);
+  const [downloadingSvrId, setDownloadingSvrId] = useState<string | null>(null);
+
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleAdminDownloadEngineerInvoice = async (payout: any) => {
+    setDownloadingInvId(payout.id);
+    try {
+      const [{ data: eng }, { data: bank }] = await Promise.all([
+        supabase
+          .from("engineers")
+          .select("*")
+          .eq("id", payout.engineer_id)
+          .maybeSingle(),
+        (supabase as any)
+          .from("engineer_bank_details")
+          .select("*")
+          .eq("engineer_id", payout.engineer_id)
+          .maybeSingle(),
+      ]);
+
+      let profileEmail = "";
+      let profileName = "";
+      if (eng?.user_id) {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("full_name, email")
+          .eq("user_id", eng.user_id)
+          .maybeSingle();
+        profileName = prof?.full_name ?? "";
+        profileEmail = prof?.email ?? "";
+      }
+
+      const jobId = payout.job_id ?? payout.ticket_id ?? null;
+      const { data: job } = jobId
+        ? await supabase
+            .from("jobs")
+            .select("id, title, service_type, location, completed_at, currency")
+            .eq("id", jobId)
+            .maybeSingle()
+        : { data: null };
+
+      const blob = await generateEngineerInvoicePdfBlob({
+        payout,
+        engineer: {
+          ...(eng || {}),
+          full_name: (eng as any)?.full_name || profileName || engineerMap.get(payout.engineer_id) || "Field Engineer",
+          email: (eng as any)?.email || profileEmail || undefined,
+          bank_account_name: bank?.account_holder_name ?? (eng as any)?.bank_account_name,
+          bank_iban: bank?.iban ?? bank?.account_number ?? (eng as any)?.bank_iban,
+          bank_swift_bic: bank?.swift_bic ?? (eng as any)?.bank_swift_bic,
+          bank_name: bank?.bank_name ?? (eng as any)?.bank_name,
+        },
+        job,
+      });
+
+      triggerBlobDownload(blob, `${formatEngineerInvoiceNumber(payout)}.pdf`);
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to generate Engineer Invoice PDF");
+    } finally {
+      setDownloadingInvId(null);
+    }
+  };
+
+  const handleAdminDownloadSvr = async (payout: any) => {
+    const jobId = payout.job_id ?? payout.ticket_id ?? null;
+    if (!jobId) {
+      toast.error("No linked job found for this payout");
+      return;
+    }
+
+    setDownloadingSvrId(payout.id);
+    try {
+      const { data: fullJob, error: jobErr } = await supabase
+        .from("jobs")
+        .select("*, clients(company_name, contact_name)")
+        .eq("id", jobId)
+        .single();
+
+      if (jobErr || !fullJob) {
+        throw new Error(jobErr?.message || "Could not load job details for SVR");
+      }
+
+      const engineerName = engineerMap.get(payout.engineer_id) ?? "Engineer";
+      const pdfBlob = generateSvrPdfBlob({
+        job: fullJob,
+        clientName: (fullJob as any).clients?.company_name ?? "—",
+        customerContactName: (fullJob as any).clients?.contact_name ?? undefined,
+        engineerName,
+        engineerNotes: payout.notes ?? undefined,
+      });
+
+      const safeJobSlug = (fullJob.title || "Job")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .slice(0, 40);
+
+      triggerBlobDownload(
+        pdfBlob,
+        `SVR_${safeJobSlug}_${fullJob.id.slice(0, 8)}.pdf`
+      );
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to generate SVR PDF");
+    } finally {
+      setDownloadingSvrId(null);
+    }
+  };
 
   // Inside WalletPayments component state:
   const [selectedPayout, setSelectedPayout] = useState<any>(null);
@@ -519,6 +637,38 @@ const WalletPayments = () => {
                                 >
                                   <Eye className="w-3.5 h-3.5" />
                                 </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-6 text-[10px] gap-1 px-2"
+                                  title="Download Engineer Invoice PDF"
+                                  disabled={downloadingInvId === p.id}
+                                  onClick={() => handleAdminDownloadEngineerInvoice(p)}
+                                >
+                                  {downloadingInvId === p.id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <FileText className="w-3 h-3" />
+                                  )}
+                                  Invoice
+                                </Button>
+                                {(p.job_id || p.ticket_id) && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-6 text-[10px] gap-1 px-2"
+                                    title="Download Site Visit Report (SVR) PDF"
+                                    disabled={downloadingSvrId === p.id}
+                                    onClick={() => handleAdminDownloadSvr(p)}
+                                  >
+                                    {downloadingSvrId === p.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <FileDown className="w-3 h-3" />
+                                    )}
+                                    SVR
+                                  </Button>
+                                )}
                                 {p.status === "estimated" && (
                                   <Button
                                     variant="outline"
@@ -909,7 +1059,41 @@ const WalletPayments = () => {
             </div>
           )}
 
-          <DialogFooter>
+          <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+            <div className="flex flex-wrap gap-2">
+              {selectedPayout && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="gap-1.5"
+                  disabled={downloadingInvId === selectedPayout.id}
+                  onClick={() => handleAdminDownloadEngineerInvoice(selectedPayout)}
+                >
+                  {downloadingInvId === selectedPayout.id ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <FileText className="w-4 h-4" />
+                  )}
+                  Download Invoice PDF
+                </Button>
+              )}
+              {selectedPayout && (selectedPayout.job_id || selectedPayout.ticket_id) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="gap-1.5"
+                  disabled={downloadingSvrId === selectedPayout.id}
+                  onClick={() => handleAdminDownloadSvr(selectedPayout)}
+                >
+                  {downloadingSvrId === selectedPayout.id ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <FileDown className="w-4 h-4" />
+                  )}
+                  Download SVR PDF
+                </Button>
+              )}
+            </div>
             <Button variant="outline" onClick={() => setSelectedPayout(null)}>
               Close
             </Button>

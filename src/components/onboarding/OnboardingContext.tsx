@@ -78,7 +78,33 @@ const RECRUITER_STEPS: TourStep[] = [
   ...HEADER_STEPS,
 ];
 
-export type AppRole = "admin" | "client" | "engineer" | "partner" | "team_lead" | "recruiter" | null;
+const EMPLOYEE_STEPS: TourStep[] = [
+  { ...WELCOME_STEP, content: "Welcome! Manage jobs, dispatch tickets, projects, and timesheets from your workspace." },
+  { target: "[data-tour='nav-jobs']", title: "Jobs", content: "View and manage active service jobs.", placement: "right" },
+  { target: "[data-tour='nav-dispatch-tickets']", title: "Dispatch Tickets", content: "Track and update dispatch tickets.", placement: "right" },
+  { target: "[data-tour='nav-projects-&-rollouts']", title: "Projects & Rollouts", content: "Monitor multi-site projects and milestones.", placement: "right" },
+  { target: "[data-tour='nav-timesheets']", title: "Timesheets", content: "Log and review your work hours.", placement: "right" },
+  ...HEADER_STEPS,
+];
+
+const ASSOCIATE_COORDINATOR_STEPS: TourStep[] = [
+  { ...WELCOME_STEP, content: "Welcome! Coordinate service jobs, dispatch tickets, and project progress from your workspace." },
+  { target: "[data-tour='nav-dashboard']", title: "Coordinator Dashboard", content: "Review job activity, dispatch status, and upcoming work at a glance.", placement: "right" },
+  { target: "[data-tour='nav-jobs']", title: "Jobs", content: "Track service jobs and coordinate their progress.", placement: "right" },
+  { target: "[data-tour='nav-dispatch-tickets']", title: "Dispatch Tickets", content: "Monitor dispatch tickets and keep updates moving between teams.", placement: "right" },
+  { target: "[data-tour='nav-projects-&-rollouts']", title: "Projects & Rollouts", content: "Follow multi-site projects and rollout milestones.", placement: "right" },
+  ...HEADER_STEPS,
+];
+
+const SERVICE_DESK_STEPS: TourStep[] = [
+  { ...WELCOME_STEP, content: "Welcome! Manage incoming service requests, dispatch tickets, and job updates." },
+  { target: "[data-tour='nav-dashboard']", title: "Service Desk Dashboard", content: "See current service activity and items that need attention.", placement: "right" },
+  { target: "[data-tour='nav-jobs']", title: "Jobs", content: "Review service jobs and follow their status.", placement: "right" },
+  { target: "[data-tour='nav-dispatch-tickets']", title: "Dispatch Tickets", content: "Track dispatch tickets and coordinate timely updates.", placement: "right" },
+  ...HEADER_STEPS,
+];
+
+export type AppRole = "admin" | "client" | "engineer" | "partner" | "team_lead" | "recruiter" | "employee" | "associate_coordinator" | "service_desk"| null;
 
 export function getStepsForRole(role: AppRole): TourStep[] {
   switch (role) {
@@ -87,6 +113,9 @@ export function getStepsForRole(role: AppRole): TourStep[] {
     case "partner": return PARTNER_STEPS;
     case "team_lead": return TEAM_LEAD_STEPS;
     case "recruiter": return RECRUITER_STEPS;
+    case "employee": return EMPLOYEE_STEPS;
+    case "associate_coordinator": return ASSOCIATE_COORDINATOR_STEPS;
+    case "service_desk": return SERVICE_DESK_STEPS;
     default: return ADMIN_STEPS;
   }
 }

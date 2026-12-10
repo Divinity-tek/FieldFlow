@@ -21,12 +21,14 @@ import {
   FileText,
   ExternalLink,
   Eye,
+  Send,
 } from "lucide-react";
 import { formatDistanceToNow, format } from "date-fns";
 
 type EngineerApplication = {
   id: string;
   user_id: string;
+  email: string | null;
   specialty: string;
   skills: string[];
   hourly_rate: number | null;
@@ -156,6 +158,7 @@ export default function EngineerApprovals() {
   const [decision, setDecision] = useState<"approved" | "rejected">("approved");
   const [note, setNote] = useState("");
   const [documentsReviewed, setDocumentsReviewed] = useState(false);
+  const [resendingId, setResendingId] = useState<string | null>(null);
 
   const { data: applications = [], isLoading } = useQuery({
     queryKey: ["admin-engineer-approvals", tab],
@@ -166,6 +169,7 @@ export default function EngineerApprovals() {
           [
             "id",
             "user_id",
+            "email",
             "specialty",
             "skills",
             "hourly_rate",
@@ -235,11 +239,14 @@ export default function EngineerApprovals() {
       if (decision === "rejected" && note.trim().length < 5) {
         throw new Error("Please add a note explaining the rejection (min 5 chars)");
       }
+
+      const trimmedNote = note.trim() || null;
+
       const { data, error } = await supabase
         .from("engineers")
         .update({
           application_status: decision,
-          application_review_note: note.trim() || null,
+          application_review_note: trimmedNote,
           application_reviewed_by: user?.id ?? null,
           application_reviewed_at: new Date().toISOString(),
           documents_reviewed: decision === "approved" ? documentsReviewed : false,
@@ -248,15 +255,64 @@ export default function EngineerApprovals() {
         .eq("id", reviewing.id)
         .select("id, application_status")
         .maybeSingle();
+
       if (error) throw error;
       if (!data) {
         throw new Error(
           "Update was blocked (0 rows changed). This usually means your account's role isn't covered by the engineers UPDATE policy — confirm you're signed in as an admin and that the latest migrations are applied."
         );
       }
+
+      // Send notification email for both approved and rejected decisions
+      const prof = profilesMap[reviewing.user_id];
+      const recipientEmail = prof?.email ?? reviewing.email;
+
+      if (recipientEmail) {
+        try {
+          const { data: mailRes, error: mailErr } = await supabase.functions.invoke(
+            "send-engineer-approval",
+            {
+              body: {
+                to: recipientEmail,
+                engineerName: prof?.full_name ?? "Engineer",
+                decision,
+                note: trimmedNote ?? undefined,
+                loginUrl:
+                  decision === "approved"
+                    ? `${window.location.origin}/auth`
+                    : undefined,
+              },
+            }
+          );
+
+          if (mailErr || !mailRes?.success) {
+            throw new Error(mailErr?.message || mailRes?.error || "Email failed");
+          }
+
+          return { emailSent: true, recipient: recipientEmail };
+        } catch (mailError) {
+          console.error(`Failed to send ${decision} email:`, mailError);
+          return {
+            emailSent: false,
+            emailError:
+              mailError instanceof Error ? mailError.message : "Email dispatch failed",
+          };
+        }
+      }
+
+      return { emailSent: false, skipped: true };
     },
-    onSuccess: () => {
-      toast.success(`Application ${decision}`);
+    onSuccess: (result) => {
+      if (result?.emailSent) {
+        toast.success(`Application ${decision} — email sent to ${result.recipient}`);
+      } else if (result?.emailError) {
+        toast.warning(
+          `Application ${decision}, but notification email failed: ${result.emailError}`
+        );
+      } else {
+        toast.success(`Application ${decision}`);
+      }
+
       queryClient.invalidateQueries({ queryKey: ["admin-engineer-approvals"] });
       queryClient.invalidateQueries({ queryKey: ["admin-engineer-approvals-counts"] });
       setReviewing(null);
@@ -264,6 +320,54 @@ export default function EngineerApprovals() {
       setDocumentsReviewed(false);
     },
     onError: (e: any) => toast.error(e?.message ?? "Failed to save review"),
+  });
+
+  const resendDecisionEmailMutation = useMutation({
+    mutationFn: async (app: EngineerApplication) => {
+      if (app.application_status !== "approved" && app.application_status !== "rejected") {
+        throw new Error("Decision email can only be sent for approved or rejected applications");
+      }
+
+      const prof = profilesMap[app.user_id];
+      const recipientEmail = prof?.email ?? app.email;
+
+      if (!recipientEmail) {
+        throw new Error("No email address found for this engineer");
+      }
+
+      setResendingId(app.id);
+
+      const { data: mailRes, error: mailErr } = await supabase.functions.invoke(
+        "send-engineer-approval",
+        {
+          body: {
+            to: recipientEmail,
+            engineerName: prof?.full_name ?? "Engineer",
+            decision: app.application_status,
+            note: app.application_review_note?.trim() || undefined,
+            loginUrl:
+              app.application_status === "approved"
+                ? `${window.location.origin}/auth`
+                : undefined,
+          },
+        }
+      );
+
+      if (mailErr || !mailRes?.success) {
+        throw new Error(mailErr?.message || mailRes?.error || "Failed to resend email");
+      }
+
+      return recipientEmail;
+    },
+    onSuccess: (recipientEmail) => {
+      toast.success(`Decision email resent to ${recipientEmail}`);
+    },
+    onError: (e: any) => {
+      toast.error(e?.message ?? "Failed to resend decision email");
+    },
+    onSettled: () => {
+      setResendingId(null);
+    },
   });
 
   const openReview = (a: EngineerApplication, d: "approved" | "rejected") => {
@@ -364,6 +468,22 @@ export default function EngineerApprovals() {
                     )}
 
                     <div className="flex flex-wrap gap-2 justify-end">
+                      {(a.application_status === "approved" || a.application_status === "rejected") && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          className="gap-1.5"
+                          disabled={resendingId === a.id}
+                          onClick={() => resendDecisionEmailMutation.mutate(a)}
+                        >
+                          {resendingId === a.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Send className="w-3.5 h-3.5" />
+                          )}
+                          {resendingId === a.id ? "Sending…" : "Resend Decision Email"}
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="ghost"
