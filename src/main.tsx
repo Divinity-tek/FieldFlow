@@ -20,7 +20,6 @@ if (localStorage.getItem("theme") === "dark") {
   document.documentElement.classList.add("dark");
 }
 
-// Force mobile browsers & installed PWAs to pick up new deployments immediately
 if ("serviceWorker" in navigator) {
   if (import.meta.env.PROD) {
     let refreshing = false;
@@ -33,19 +32,26 @@ if ("serviceWorker" in navigator) {
 
     window.addEventListener("load", async () => {
       try {
-        // Delete legacy runtime JS/CSS cache from earlier builds
+        // Delete legacy static/precache entries so stale JS chunks are never served
         if ("caches" in window) {
-          await caches.delete("ff-static-assets");
+          const keys = await caches.keys();
+          await Promise.all(
+            keys
+              .filter(
+                (k) =>
+                  k.startsWith("ff-static") ||
+                  k.startsWith("workbox-precache")
+              )
+              .map((k) => caches.delete(k))
+          );
         }
 
-        const isInIframe = window.self !== window.top;
-        if (isInIframe) return;
+        if (window.self !== window.top) return;
 
         const reg = await navigator.serviceWorker.register("/sw.js", {
-          updateViaCache: "none", // Bypass mobile HTTP disk cache when checking sw.js
+          updateViaCache: "none",
         });
 
-        // Immediately check for an updated SW on load and when returning to the app
         reg.update().catch(() => {});
         document.addEventListener("visibilitychange", () => {
           if (document.visibilityState === "visible") {
@@ -53,11 +59,10 @@ if ("serviceWorker" in navigator) {
           }
         });
       } catch (err) {
-        console.error("Service worker registration failed:", err);
+        console.error("SW registration failed:", err);
       }
     });
   } else {
-    // In dev mode, unregister any leftover SW
     navigator.serviceWorker.getRegistrations().then((regs) => {
       regs.forEach((r) => r.unregister());
     });

@@ -19,6 +19,7 @@ import { useExplorationTracker } from "@/hooks/useExplorationTracker";
 import ExplorationProgress from "./ExplorationProgress";
 import { Badge } from "@/components/ui/badge";
 import FieldFlowMark from "@/components/branding/FieldFlowMark";
+import { useUserRole } from "@/hooks/useUserRole";
 
 interface NavItem {
   label: string;
@@ -478,19 +479,21 @@ const AppSidebar = ({ mobileOpen, onMobileClose }: AppSidebarProps) => {
     enabled: !!user?.id,
   });
 
-  const { data: userRole, isLoading: roleLoading } = useQuery({
-    queryKey: ["user-role", user?.id],
-    queryFn: async () => {
-      const { data } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", user!.id)
-        .limit(1);
-      return data?.[0]?.role ?? null;
-    },
-    enabled: !!user?.id,
-    staleTime: 5 * 60 * 1000,
-  });
+  // const { data: userRole, isLoading: roleLoading } = useQuery({
+  //   queryKey: ["user-role", user?.id],
+  //   queryFn: async () => {
+  //     const { data } = await supabase
+  //       .from("user_roles")
+  //       .select("role")
+  //       .eq("user_id", user!.id)
+  //       .limit(1);
+  //     return data?.[0]?.role ?? null;
+  //   },
+  //   enabled: !!user?.id,
+  //   staleTime: 5 * 60 * 1000,
+  // });
+
+  const { role: userRole, isLoading: roleLoading } = useUserRole();
 
   // Resolve nav sections by role. Only fall back to admin when we actually know
   // the role is admin or null-but-loaded — never while loading, otherwise
