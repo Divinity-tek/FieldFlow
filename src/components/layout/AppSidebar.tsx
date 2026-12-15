@@ -310,35 +310,30 @@ const coordinatorSections: NavSection[] = [
 
 const serviceDeskSections: NavSection[] = [
   {
-    title: "Service Desk",
+    title: "Operations",
     items: [
-      { label: "My Queue", icon: Headphones, path: "/service-desk", hint: "My open tickets, unassigned queue, and intake" },
-      { label: "Helpdesk", icon: Phone, path: "/helpdesk", hint: "All support tickets" },
-      { label: "Routing Rules", icon: Route, path: "/service-desk/routing", hint: "Route inbound inquiries by category & location" },
-      { label: "Teams Inquiries", icon: Inbox, path: "/service-desk/inquiries", hint: "Inbound chats auto-converted to tickets" },
-      { label: "Ticket Workflow", icon: Timer, path: "/service-desk/tickets", hint: "Status flow, assignment & SLA timers" },
+      { label: "Dispatch Tickets", icon: Briefcase, path: "/jobs", hint: "Create, assign, and track service jobs" },
+      { label: "Dispatch Map", icon: MapPin, path: "/dispatch", hint: "Map view of engineers and job sites" },
+      { label: "Dispatch Inbox", icon: Inbox, path: "/dispatch-inbox", hint: "Reassignment requests from engineers in the field" },
+      { label: "Job Marketplace", icon: Briefcase, path: "/marketplace-admin", hint: "Post jobs publicly and review engineer applications & counter-offers" },
+      { label: "Live Tracking", icon: Radar, path: "/live-tracking", hint: "Real-time GPS tracking of field staff" },
     ],
   },
   {
-    title: "Lookup",
+    title: "Projects & People",
     items: [
-      { label: "Clients", icon: Building2, path: "/crm", hint: "Find a client to answer questions" },
-      { label: "Jobs", icon: Briefcase, path: "/jobs", hint: "Look up job status (read-only)" },
-      { label: "Dispatch Tickets", icon: Ticket, path: "/dispatch-tickets", hint: "Read-only dispatch ticket view" },
-      { label: "Invoices", icon: Receipt, path: "/invoices", hint: "Check invoice status for billing questions" },
+      { label: "Projects & Rollouts", icon: FolderKanban, path: "/projects", hint: "Multi-site project tracking with milestones, devices, and budget" },
+      { label: "Engineers", icon: UserCheck, path: "/engineers", hint: "Manage field engineers and availability" },
     ],
   },
   {
     title: "Communication",
     items: [
-      { label: "Client Chat", icon: MessageSquare, path: "/external-chat", hint: "Chat with clients" },
       { label: "Team Chat", icon: MessageSquare, path: "/internal-chat", hint: "Internal team messaging" },
-      { label: "Knowledge Base", icon: BookOpen, path: "/knowledge-base", hint: "Docs and troubleshooting" },
       { label: "Notifications", icon: Bell, path: "/notifications", hint: "Alerts and updates" },
     ],
   },
 ];
-
 
 const recruiterSections: NavSection[] = [
   {
@@ -398,20 +393,28 @@ const projectDirectorSections: NavSection[] = [
 
 const accountManagerSections: NavSection[] = [
   {
-    title: "Accounts & Partners",
+    title: "Operations",
     items: [
-      { label: "Customer Portal", icon: Building2, path: "/customer-portal", hint: "Manage client entities, tax details, and orders" },
-      { label: "Partners", icon: Users, path: "/partners", hint: "Manage partner accounts and referrals" },
-      { label: "Active Jobs", icon: Briefcase, path: "/jobs", hint: "Monitor client service delivery" },
+      { label: "Dispatch Tickets", icon: Briefcase, path: "/jobs", hint: "Create, assign, and track service jobs" },
+      { label: "Dispatch Map", icon: MapPin, path: "/dispatch", hint: "Map view of engineers and job sites" },
+      { label: "Dispatch Inbox", icon: Inbox, path: "/dispatch-inbox", hint: "Reassignment requests from engineers in the field" },
+      { label: "Job Marketplace", icon: Briefcase, path: "/marketplace-admin", hint: "Post jobs publicly and review engineer applications & counter-offers" },
+      { label: "Live Tracking", icon: Radar, path: "/live-tracking", hint: "Real-time GPS tracking of field staff" },
     ],
   },
   {
-    title: "Billing & Quotes",
+    title: "Projects & People",
+    items: [
+      { label: "Projects & Rollouts", icon: FolderKanban, path: "/projects", hint: "Multi-site project tracking with milestones, devices, and budget" },
+      { label: "Engineers", icon: UserCheck, path: "/engineers", hint: "Manage field engineers and availability" },
+      { label: "Engineer Approvals", icon: ShieldCheck, path: "/admin/engineer-approvals", hint: "Review new engineer applications — approve or reject signups" },
+    ],
+  },
+  {
+    title: "Finance",
     items: [
       { label: "Sales Quotes", icon: FileText, path: "/estimates", hint: "Create and send client estimates" },
-      { label: "Quote Templates", icon: LayoutTemplate, path: "/estimate-templates", hint: "Reusable estimate presets" },
-      { label: "Invoices", icon: Receipt, path: "/invoices", hint: "Generate invoices and track payments" },
-      { label: "Receipts", icon: Receipt, path: "/receipts", hint: "Payment receipts and acknowledgements" },
+      { label: "Wallet", icon: Wallet, path: "/wallet", hint: "Client/engineer wallets and payouts" },
     ],
   },
   {

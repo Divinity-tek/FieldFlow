@@ -38,7 +38,7 @@ export default defineConfig(() => ({
         globIgnores: ["**/index.html", "**/*.html"],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        skipWaiting: false,
+        skipWaiting: true,
         runtimeCaching: [
           // JS / CSS — fast load, refresh in background
           {

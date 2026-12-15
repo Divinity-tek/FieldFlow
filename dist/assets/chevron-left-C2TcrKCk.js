@@ -1,1 +1,0 @@
-import{Ht as e}from"./index-xTQ6_v5a.js";var t=e(`ChevronLeft`,[[`path`,{d:`m15 18-6-6 6-6`,key:`1wnfg3`}]]);export{t};
