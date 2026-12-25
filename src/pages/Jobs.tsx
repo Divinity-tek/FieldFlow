@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AskAIButton from "@/components/ai/AskAIButton";
 import EditJobDialog from "@/components/jobs/EditJobDialog";
@@ -73,6 +73,10 @@ const Jobs = () => {
   const pageSize = 20;
   const queryClient = useQueryClient();
 
+  useEffect(() => {
+    setPage(0);
+  }, [search, selectedRegion, statusFilter, priorityFilter]);
+
   const { data: jobs = [], isLoading } = useQuery({
     queryKey: ["admin-jobs"],
     queryFn: async () => {
@@ -144,24 +148,53 @@ const Jobs = () => {
   const clientMap = useMemo(() => new Map(clients.map(c => [c.id, c.company_name])), [clients]);
   
 
+  
   const filtered = useMemo(() => {
-    return jobs.filter(job => {
-      const q = search.toLowerCase();
-      const matchesSearch = !q ||
-        job.title.toLowerCase().includes(q) ||
-        job.service_type.toLowerCase().includes(q) ||
-        job.location.toLowerCase().includes(q) ||
+    const q = search.trim().toLowerCase();
+
+    return jobs.filter((job) => {
+      const engineer = engineers.find(
+        (e) => e.id === job.engineer_id
+      );
+
+      const matchesSearch =
+        !q ||
+        (job.title ?? "").toLowerCase().includes(q) ||
+        (job.service_type ?? "").toLowerCase().includes(q) ||
+        (job.location ?? "").toLowerCase().includes(q) ||
         (clientMap.get(job.client_id) ?? "").toLowerCase().includes(q) ||
-        (engineerMap.get(job.engineer_id) ?? "").toLowerCase().includes(q) ||
-        (engineers.find(e => e.id === job.engineer_id)?.employee_id ?? "")
-          .toLowerCase()
-          .includes(q);
-      const matchesRegion = selectedRegion === "all" || job.region_id === selectedRegion;
-      const matchesStatus = statusFilter === "all" || job.status === statusFilter;
-      const matchesPriority = priorityFilter === "all" || job.priority === priorityFilter;
-      return matchesSearch && matchesRegion && matchesStatus && matchesPriority;
+        (engineer?.name ?? "").toLowerCase().includes(q) ||
+        (engineer?.employee_id ?? "").toLowerCase().includes(q);
+
+      const matchesRegion =
+        selectedRegion === "all" ||
+        job.region_id === selectedRegion;
+
+      const matchesStatus =
+        statusFilter === "all" ||
+        job.status === statusFilter;
+
+      const matchesPriority =
+        priorityFilter === "all" ||
+        job.priority === priorityFilter;
+
+      return (
+        matchesSearch &&
+        matchesRegion &&
+        matchesStatus &&
+        matchesPriority
+      );
     });
-  }, [jobs, search, selectedRegion, statusFilter, priorityFilter, clientMap]);
+  }, [
+    jobs,
+    search,
+    selectedRegion,
+    statusFilter,
+    priorityFilter,
+    clientMap,
+    engineers,
+  ]);
+
 
   // Reset page when filters change
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));

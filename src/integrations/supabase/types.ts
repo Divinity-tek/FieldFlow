@@ -4977,6 +4977,8 @@ export type Database = {
           service_type: string
           started_at: string | null
           status: Database["public"]["Enums"]["job_status"]
+          svr_created_at: string | null
+          svr_notes: string | null
           title: string
           total_price: number | null
           transport_allowance: number
@@ -5031,6 +5033,8 @@ export type Database = {
           service_type: string
           started_at?: string | null
           status?: Database["public"]["Enums"]["job_status"]
+          svr_created_at?: string | null
+          svr_notes?: string | null
           title: string
           total_price?: number | null
           transport_allowance?: number
@@ -5084,6 +5088,8 @@ export type Database = {
           service_type?: string
           started_at?: string | null
           status?: Database["public"]["Enums"]["job_status"]
+          svr_created_at?: string | null
+          svr_notes?: string | null
           title?: string
           total_price?: number | null
           transport_allowance?: number
@@ -8528,6 +8534,8 @@ export type Database = {
           service_type: string | null
           started_at: string | null
           status: Database["public"]["Enums"]["job_status"] | null
+          svr_created_at: string | null
+          svr_notes: string | null
           title: string | null
           transport_allowance: number | null
           updated_at: string | null
@@ -8567,6 +8575,8 @@ export type Database = {
           service_type?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["job_status"] | null
+          svr_created_at?: string | null
+          svr_notes?: string | null
           title?: string | null
           transport_allowance?: number | null
           updated_at?: string | null
@@ -8605,6 +8615,8 @@ export type Database = {
           service_type?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["job_status"] | null
+          svr_created_at?: string | null
+          svr_notes?: string | null
           title?: string | null
           transport_allowance?: number | null
           updated_at?: string | null
@@ -8768,6 +8780,18 @@ export type Database = {
           engineer_id: string
           score: number
         }[]
+      }
+      generate_unique_estimate_number: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      generate_unique_invoice_number: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      generate_unique_receipt_number: {
+        Args: Record<PropertyKey, never>
+        Returns: string
       }
       get_ai_config: {
         Args: Record<PropertyKey, never>

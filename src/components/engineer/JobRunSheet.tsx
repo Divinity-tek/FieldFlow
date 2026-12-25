@@ -92,15 +92,15 @@ export default function JobRunSheet({ jobId, engineerId }: Props) {
   return (
     <Card className="border-border/60">
       <CardContent className="p-3 space-y-3">
-        <div className="flex items-center justify-between">
+        {/* <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Clock className="w-4 h-4 text-muted-foreground" />
             <span className="text-sm font-medium">Run sheet</span>
           </div>
           {elapsed && <Badge variant="secondary" className="text-xs">{elapsed}</Badge>}
-        </div>
+        </div> */}
 
-        <div className="grid grid-cols-2 gap-2">
+        {/* <div className="grid grid-cols-2 gap-2">
           <Btn kind="travel_start" icon={Navigation} label="Travel" variant={last === "travel_start" ? "secondary" : "outline"} />
           <Btn kind="arrived" icon={MapPin} label="Arrived" variant={last === "arrived" ? "secondary" : "outline"} />
           <Btn kind="started" icon={Play} label="Start work" variant={last === "started" ? "secondary" : "outline"} />
@@ -108,7 +108,7 @@ export default function JobRunSheet({ jobId, engineerId }: Props) {
             ? <Btn kind="resumed" icon={Play} label="Resume" />
             : <Btn kind="paused" icon={Pause} label="Pause" variant="outline" />}
           <Btn kind="completed" icon={CheckCircle} label="Complete" />
-        </div>
+        </div> */}
 
         {isLoading ? (
           <div className="text-xs text-muted-foreground">Loading timeline…</div>

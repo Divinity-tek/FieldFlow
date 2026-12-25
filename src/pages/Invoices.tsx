@@ -19,6 +19,7 @@ import { useUserPreference } from "@/hooks/useUserPreference";
 import { computeTotals, fmtMoney, downloadDocPdf, openDocPdf, openMultiDocPdf, generateDocPdfBlob, type TaxMode, type FinLineItem } from "@/lib/financialDocs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TAX_PRESETS, COMMON_TAX_RATES } from "@/lib/taxPresets";
+import { insertWithUniqueNumber } from "@/lib/docNumbers";
 
 const statusColors: Record<string, string> = {
   draft: "bg-muted text-muted-foreground",
@@ -587,6 +588,30 @@ const Invoices = () => {
     setShowEditor(true);
   };
 
+  const getNextInvoiceNumberFromDb = async (): Promise<string> => {
+    // Primary: atomic server-side RPC
+    const { data, error } = await (supabase as any).rpc("generate_unique_invoice_number");
+    if (!error && typeof data === "string" && data.trim()) {
+      return data.trim();
+    }
+
+    // Fallback: query max existing sequence for this month directly
+    const d = new Date();
+    const prefix = `INV-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}-`;
+    const { data: existing } = await supabase
+      .from("invoices")
+      .select("invoice_number")
+      .like("invoice_number", `${prefix}%`);
+
+    const maxSeq = (existing ?? []).reduce((max, row: any) => {
+      const part = String(row.invoice_number || "").split("-")[2] || "";
+      const num = /^\d+$/.test(part) ? parseInt(part, 10) : 0;
+      return Math.max(max, num);
+    }, 0);
+
+    return `${prefix}${String(maxSeq + 1).padStart(4, "0")}`;
+  };
+
   const upsertMutation = useMutation({
     mutationFn: async () => {
       if (!clientId) throw new Error("Select a client");
@@ -623,11 +648,21 @@ const Invoices = () => {
         if (error) throw error;
         await supabase.from("invoice_line_items").delete().eq("invoice_id", editingId);
       } else {
-        const { data, error } = await supabase
-          .from("invoices").insert({ ...payload, invoice_number: generateInvoiceNumber() })
-          .select().single();
-        if (error) throw error;
-        id = data.id;
+        let id = editingId;
+        if (editingId) {
+          const { error } = await supabase.from("invoices").update(payload).eq("id", editingId);
+          if (error) throw error;
+          await supabase.from("invoice_line_items").delete().eq("invoice_id", editingId);
+        } else {
+          const { data, error } = await supabase
+            .from("invoices")
+            .insert(payload) // DB trigger assigns the next available INV-YYYYMM-XXXX
+            .select()
+            .single();
+
+          if (error) throw error;
+          id = data.id;
+        }
       }
       const items = visibleItems.map((li, i) => ({
         invoice_id: id!,
@@ -772,7 +807,7 @@ const Invoices = () => {
       if (updErr) throw updErr;
 
       // Create receipt
-      const { data: rec, error: rErr } = await (supabase as any).from("receipts").insert({
+      const { data: rec, error: rErr } = await (supabase as any).from("receipts").insertWithUniqueNumber({
         kind: "invoice_payment" as const,
         invoice_id: payInvoice.id,
         client_id: payInvoice.client_id,

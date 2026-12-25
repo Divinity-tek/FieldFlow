@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { listEstimateTemplates, type EstimateTemplate } from "@/lib/estimateTemplates";
+import { insertWithUniqueNumber } from "@/lib/docNumbers";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import AppLayout from "@/components/layout/AppLayout";
@@ -37,6 +38,7 @@ import {
 const ALLOWED_LOGO_MIME = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"] as const;
 const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2MB
 const HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
 
 const hexColor = z
   .string()
@@ -200,7 +202,7 @@ const Estimates = () => {
       });
       if (error) throw error;
       toast.success("Invoice created from estimate");
-      queryClient.invalidateQueries({ queryKey: ["estimates"] });
+      queryClient.invalidateQueries({ queryKey: ["sales quotes"] });
       queryClient.invalidateQueries({ queryKey: ["invoices"] });
       setConvertEstimate(null);
       const newInvoiceId = typeof data === "string" ? data : (data as any)?.id;
@@ -700,8 +702,7 @@ const Estimates = () => {
         if (error) throw error;
         await supabase.from("estimate_line_items").delete().eq("estimate_id", editingId);
       } else {
-        const { data, error } = await supabase.from("estimates").insert(payload).select().single();
-        if (error) throw error;
+        const data = await insertWithUniqueNumber("estimate", payload);
         estimateId = data.id;
       }
 
@@ -778,9 +779,10 @@ const Estimates = () => {
         .from("estimate_line_items").select("*").eq("estimate_id", id).order("sort_order");
       if (!src) throw new Error("Source not found");
       const { id: _i, created_at, updated_at, estimate_number, signature_data, signed_at, signed_by, ...rest } = src;
-      const { data: dup, error } = await supabase
-        .from("estimates").insert({ ...rest, status: "draft" as any }).select().single();
-      if (error) throw error;
+      const dup = await insertWithUniqueNumber("estimate", {
+        ...rest,
+        status: "draft" as any,
+      });
       if (items?.length) {
         await supabase.from("estimate_line_items").insert(
           items.map(({ id: _, created_at, ...li }: any) => ({ ...li, estimate_id: dup.id }))
@@ -788,7 +790,7 @@ const Estimates = () => {
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["estimates"] });
+      queryClient.invalidateQueries({ queryKey: ["sales quotes"] });
       toast.success("Sales Quote duplicated");
     },
   });
@@ -801,7 +803,7 @@ const Estimates = () => {
       if (error) throw error;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["estimates"] });
+      queryClient.invalidateQueries({ queryKey: ["sales quotes"] });
       setSignatureEstimateId(null);
       toast.success("Signature saved");
     },
@@ -2349,7 +2351,7 @@ ${b.footer_text ? `<div class="footer">${esc(b.footer_text)}</div>` : ""}
                       kind="client"
                       party={previewEstimate.clients}
                       onSaved={async () => {
-                        queryClient.invalidateQueries({ queryKey: ["estimates"] });
+                        queryClient.invalidateQueries({ queryKey: ["sales quotes"] });
                         const { data } = await supabase
                           .from("estimates")
                           .select("*, clients(id, company_name, contact_name, email, contact_email, phone, contact_phone, address, address_line1, city, region, postcode, country, website, billing_contact_name, billing_contact_email, billing_contact_phone), partners(id, company_name, contact_name, email, phone, address_line1, city, region, postcode, country, website, billing_contact_name, billing_contact_email, billing_contact_phone)")

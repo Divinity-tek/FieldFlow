@@ -27,6 +27,8 @@ import { AlertTriangle } from "lucide-react";
 import { useEngineerSlaAlerts } from "@/hooks/useEngineerSlaAlerts";
 import { toast } from "sonner";
 import type { Database } from "@/integrations/supabase/types";
+import { FileDown, FileText } from "lucide-react";
+import { generateSvrPdfBlob } from "@/lib/svrPdf";
 
 type JobStatus = Database["public"]["Enums"]["job_status"];
 
@@ -65,6 +67,96 @@ const EngineerJobs = () => {
   const [photoViewMode, setPhotoViewMode] = useState<"list" | "grid">("list");
   const [voiceNoteJobId, setVoiceNoteJobId] = useState<string | null>(null);
   const [escalationJobId, setEscalationJobId] = useState<string | null>(null);
+  const [svrDialogJob, setSvrDialogJob] = useState<any | null>(null);
+  const [svrNotesDraft, setSvrNotesDraft] = useState("");
+  const [savingSvr, setSavingSvr] = useState(false);
+  const [downloadingSvrId, setDownloadingSvrId] = useState<string | null>(null);
+
+  const triggerDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const buildAndDownloadSvr = async (jobId: string, notes?: string) => {
+    setDownloadingSvrId(jobId);
+    try {
+      const { data: fullJob, error } = await supabase
+        .from("jobs")
+        .select("*, clients(company_name, contact_name)")
+        .eq("id", jobId)
+        .single();
+      if (error || !fullJob) throw new Error(error?.message || "Could not load job details");
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("user_id", user!.id)
+        .maybeSingle();
+
+      const pdfBlob = generateSvrPdfBlob({
+        job: fullJob,
+        clientName: (fullJob as any).clients?.company_name ?? "—",
+        customerContactName: (fullJob as any).clients?.contact_name ?? undefined,
+        engineerName: profile?.full_name ?? user?.email ?? "Engineer",
+        engineerNotes: notes ?? (fullJob as any).svr_notes ?? undefined,
+      });
+
+      const safeJobSlug = (fullJob.title || "Job")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .slice(0, 40);
+      triggerDownload(pdfBlob, `SVR_${safeJobSlug}_${fullJob.id.slice(0, 8)}.pdf`);
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to generate SVR PDF");
+    } finally {
+      setDownloadingSvrId(null);
+    }
+  };
+
+  const handleSaveSvr = async () => {
+    if (!svrDialogJob) return;
+    setSavingSvr(true);
+    try {
+      const notes = svrNotesDraft.trim() || null;
+      const svrCreatedAt = new Date().toISOString();
+
+      const { error } = await supabase
+        .from("jobs")
+        .update({
+          svr_notes: notes,
+          svr_created_at: svrCreatedAt,
+        } as any)
+        .eq("id", svrDialogJob.id);
+
+      if (error) throw error;
+
+      // Immediately reflect the saved SVR in the React Query cache
+      queryClient.setQueryData(
+        ["eng-my-jobs", engineer?.id],
+        (old: any[] | undefined) =>
+          (old ?? []).map((j) =>
+            j.id === svrDialogJob.id
+              ? { ...j, svr_notes: notes, svr_created_at: svrCreatedAt }
+              : j
+          )
+      );
+
+      toast.success("SVR created! You can now complete the job.");
+      await buildAndDownloadSvr(svrDialogJob.id, notes ?? undefined);
+      setSvrDialogJob(null);
+      setSvrNotesDraft("");
+      queryClient.invalidateQueries({ queryKey: ["eng-my-jobs", engineer?.id] });
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to save SVR");
+    } finally {
+      setSavingSvr(false);
+    }
+  };
 
   const { data: engineer } = useQuery({
     queryKey: ["eng-self-jobs", user?.id],
@@ -173,6 +265,12 @@ const EngineerJobs = () => {
 
   const updateStatusMutation = useMutation({
     mutationFn: async ({ jobId, status }: { jobId: string; status: JobStatus }) => {
+      if (status === "completed") {
+        const target = jobs.find((j: any) => j.id === jobId);
+        if (!(target as any)?.svr_created_at) {
+          throw new Error("Please create the SVR before marking this job complete.");
+        }
+      }
       const startedAt = status === "in_progress" ? new Date().toISOString() : undefined;
       const completedAt = status === "completed" ? new Date().toISOString() : undefined;
       const { error } = await supabase.from("jobs").update({
@@ -186,7 +284,7 @@ const EngineerJobs = () => {
       toast.success(`Job ${status.replace(/_/g, " ")}!`);
       queryClient.invalidateQueries({ queryKey: ["eng-my-jobs"] });
     },
-    onError: () => toast.error("Failed to update status"),
+    onError: (err: any) => toast.error(err?.message || "Failed to update status"),
   });
 
   const openNavigation = (lat: number | null, lng: number | null, address: string) => {
@@ -641,6 +739,39 @@ const EngineerJobs = () => {
           </DialogContent>
         </Dialog>
 
+        <Dialog open={!!svrDialogJob} onOpenChange={(o) => !o && setSvrDialogJob(null)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <FileText className="w-5 h-5" /> Create Site Visit Report (SVR)
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <p className="text-xs text-muted-foreground">
+                Job: <strong className="text-foreground">{svrDialogJob?.title}</strong>
+              </p>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">Work Completed &amp; Site Notes</label>
+                <Textarea
+                  rows={4}
+                  placeholder="Summarize work performed, parts used, test results, and sign-off notes…"
+                  value={svrNotesDraft}
+                  onChange={(e) => setSvrNotesDraft(e.target.value)}
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setSvrDialogJob(null)} disabled={savingSvr}>
+                  Cancel
+                </Button>
+                <Button onClick={handleSaveSvr} disabled={savingSvr} className="gap-1.5">
+                  {savingSvr ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
+                  Save &amp; Download SVR
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+
         {/* Delete Photo Confirmation */}
         <AlertDialog open={!!photoToDelete} onOpenChange={(open) => { if (!open) setPhotoToDelete(null); }}>
           <AlertDialogContent>
@@ -699,6 +830,8 @@ const EngineerJobs = () => {
               // Gate the next-step action when SLA is overdue and not yet escalated.
               const sla = computeSla(job as any);
               const overdueLocked = sla.state === "overdue" && !isEscalationAcked(job.id);
+              const hasSvr = Boolean((job as any).svr_created_at);
+              const svrRequired = job.status === "in_progress" && !hasSvr;
               return (
                 <Card key={job.id} className={job.status === "assigned" ? "border-amber-500/40" : ""}>
                   <CardContent className="p-4 space-y-3">
@@ -745,6 +878,17 @@ const EngineerJobs = () => {
                           <AlertTriangle className="w-4 h-4" />
                           Resolve SLA escalation
                         </button>
+                      ) : svrRequired ? (
+                        <button
+                          onClick={() => {
+                            setSvrDialogJob(job);
+                            setSvrNotesDraft((job as any).svr_notes || "");
+                          }}
+                          className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg bg-amber-500 text-white text-sm font-semibold hover:opacity-90 transition-opacity"
+                        >
+                          <FileText className="w-4 h-4" />
+                          Create SVR
+                        </button>
                       ) : (
                         flow && (
                           <button
@@ -757,6 +901,22 @@ const EngineerJobs = () => {
                           </button>
                         )
                       )}
+
+                      {hasSvr && (
+                        <button
+                          onClick={() => buildAndDownloadSvr(job.id, (job as any).svr_notes)}
+                          disabled={downloadingSvrId === job.id}
+                          className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-secondary text-secondary-foreground text-sm font-medium hover:opacity-90 disabled:opacity-50 transition-opacity"
+                          title="Download SVR PDF"
+                        >
+                          {downloadingSvrId === job.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <FileDown className="w-4 h-4" />
+                          )}
+                        </button>
+                      )}
+
                       <button
                         onClick={() => setPhotoDialogJobId(job.id)}
                         className="flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg bg-secondary text-secondary-foreground text-sm font-medium hover:opacity-90 transition-opacity relative"
@@ -824,9 +984,29 @@ const EngineerJobs = () => {
                       <p className="text-sm font-medium text-foreground truncate">{job.title}</p>
                       <p className="text-xs text-muted-foreground">{job.service_type} · {job.completed_at ? new Date(job.completed_at).toLocaleDateString() : ""}</p>
                     </div>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize ${statusColors[job.status]}`}>
-                      {job.status}
-                    </span>
+                    {/* Inside Past Jobs card (next to the status badge) */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {(job as any).svr_created_at && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs gap-1"
+                          disabled={downloadingSvrId === job.id}
+                          onClick={() => buildAndDownloadSvr(job.id, (job as any).svr_notes)}
+                        >
+                          {downloadingSvrId === job.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <FileDown className="w-3 h-3" />
+                          )}
+                          SVR PDF
+                        </Button>
+                      )}
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize ${statusColors[job.status]}`}>
+                        {job.status}
+                      </span>
+                    </div>
                   </CardContent>
                 </Card>
               ))}
