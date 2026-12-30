@@ -43,7 +43,17 @@ const payoutStatusConfig: Record<string, { color: string; label: string }> = {
   rejected: { color: "bg-destructive/10 text-destructive border-destructive/20", label: "Rejected" },
 };
 
-
+const fmtMoney = (amt: number, currency = "GBP") => {
+  const code = (currency || "GBP").toUpperCase();
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: code,
+    }).format(Number(amt) || 0);
+  } catch {
+    return `${code} ${(Number(amt) || 0).toFixed(2)}`;
+  }
+};
 
 const WalletPayments = () => {
   const qc = useQueryClient();
@@ -136,8 +146,23 @@ const WalletPayments = () => {
             .maybeSingle()
         : { data: null };
 
+      let billedPartner = payout.partners ?? null;
+      if (!billedPartner && payout.partner_id) {
+        const { data: pRow } = await supabase
+          .from("partners")
+          .select("id, company_name, contact_name, email, phone, address_line1, city, region, postcode, country, tax_number")
+          .eq("id", payout.partner_id)
+          .maybeSingle();
+        billedPartner = pRow ?? null;
+      }
+
+      const invoiceCurrency = (payout.currency || job?.currency || payout.jobs?.currency || "GBP").toUpperCase();
+
       const blob = await generateEngineerInvoicePdfBlob({
-        payout,
+        payout: {
+          ...payout,
+          currency: invoiceCurrency,
+        },
         engineer: {
           ...(eng || {}),
           full_name: (eng as any)?.full_name || profileName || engineerMap.get(payout.engineer_id) || "Field Engineer",
@@ -148,6 +173,7 @@ const WalletPayments = () => {
           bank_name: bank?.bank_name ?? (eng as any)?.bank_name,
         },
         job,
+        partner: billedPartner,
       });
 
       triggerBlobDownload(blob, `${formatEngineerInvoiceNumber(payout)}.pdf`);
@@ -258,7 +284,14 @@ const WalletPayments = () => {
   const { data: payouts = [] } = useQuery({
     queryKey: ["engineer-payouts"],
     queryFn: async () => {
-      const { data } = await supabase.from("engineer_payouts").select("*").order("created_at", { ascending: false });
+      const { data } = await supabase
+        .from("engineer_payouts")
+        .select(`
+          *,
+          jobs(title, currency),
+          partners(id, company_name, contact_name, email, phone, address_line1, city, region, postcode, country, tax_number)
+        `)
+        .order("created_at", { ascending: false });
       return data ?? [];
     },
   });
@@ -298,17 +331,27 @@ const WalletPayments = () => {
     });
   }, [wallets, search, ownerFilter, clientMap, engineerMap]);
 
-  // Stats
+  const formatByCurrency = (rows: any[]) => {
+    const totals = rows.reduce<Record<string, number>>((acc, p: any) => {
+      const cur = (p.currency || p.jobs?.currency || "GBP").toUpperCase();
+      acc[cur] = (acc[cur] || 0) + Number(p.amount || 0);
+      return acc;
+    }, {});
+    const entries = Object.entries(totals);
+    if (!entries.length) return fmtMoney(0, "GBP");
+    return entries.map(([cur, total]) => fmtMoney(total, cur)).join(" · ");
+  };
+
   const stats = useMemo(() => {
     const clientWallets = wallets.filter((w: any) => w.owner_type === "client");
     const engineerWallets = wallets.filter((w: any) => w.owner_type === "engineer");
     return {
-      totalBalance: wallets.reduce((sum: number, w: any) => sum + Number(w.balance), 0),
-      clientBalance: clientWallets.reduce((sum: number, w: any) => sum + Number(w.balance), 0),
-      engineerBalance: engineerWallets.reduce((sum: number, w: any) => sum + Number(w.balance), 0),
-      pendingPayouts: payouts.filter((p: any) => p.status === "pending").reduce((sum: number, p: any) => sum + Number(p.amount), 0),
-      releasedPayouts: payouts.filter((p: any) => p.status === "released").reduce((sum: number, p: any) => sum + Number(p.amount), 0),
-      estimatedPayouts: payouts.filter((p: any) => p.status === "estimated").reduce((sum: number, p: any) => sum + Number(p.amount), 0),
+      totalBalance: fmtMoney(wallets.reduce((sum: number, w: any) => sum + Number(w.balance), 0), "GBP"),
+      clientBalance: fmtMoney(clientWallets.reduce((sum: number, w: any) => sum + Number(w.balance), 0), "GBP"),
+      engineerBalance: fmtMoney(engineerWallets.reduce((sum: number, w: any) => sum + Number(w.balance), 0), "GBP"),
+      pendingPayouts: formatByCurrency(payouts.filter((p: any) => p.status === "pending")),
+      releasedPayouts: formatByCurrency(payouts.filter((p: any) => p.status === "released")),
+      estimatedPayouts: formatByCurrency(payouts.filter((p: any) => p.status === "estimated")),
     };
   }, [wallets, payouts]);
 
@@ -423,7 +466,7 @@ const WalletPayments = () => {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-xs text-muted-foreground">{s.label}</p>
-                    <p className="text-xl font-bold text-foreground mt-1">£{s.value.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+                    <p className="text-xl font-bold text-foreground mt-1">{s.value}</p>
                   </div>
                   <div className={cn("p-2.5 rounded-lg bg-muted/50", s.color)}>
                     <s.icon className="w-5 h-5" />
@@ -591,6 +634,7 @@ const WalletPayments = () => {
                     <thead>
                       <tr className="border-b border-border bg-muted/30">
                         <th className="text-left px-4 py-2.5 text-xs font-semibold text-muted-foreground">Engineer</th>
+                        <th className="text-left px-4 py-2.5 text-xs font-semibold text-muted-foreground">Bill To (Partner)</th>
                         <th className="text-right px-4 py-2.5 text-xs font-semibold text-muted-foreground">Amount</th>
                         <th className="text-left px-4 py-2.5 text-xs font-semibold text-muted-foreground">Method</th>
                         <th className="text-left px-4 py-2.5 text-xs font-semibold text-muted-foreground">Status</th>
@@ -611,8 +655,11 @@ const WalletPayments = () => {
                             <td className="px-4 py-3 text-xs font-medium text-foreground">
                               {engineerMap.get(p.engineer_id) ?? "Unknown"}
                             </td>
+                            <td className="px-4 py-3 text-xs text-muted-foreground">
+                              {p.partners?.company_name ?? "—"}
+                            </td>
                             <td className="px-4 py-3 text-xs font-semibold text-right text-foreground">
-                              £{Number(p.amount).toFixed(2)}
+                              {fmtMoney(Number(p.amount), p.currency || p.jobs?.currency || "GBP")}
                             </td>
                             <td className="px-4 py-3 text-xs text-muted-foreground capitalize">
                               {(p.payout_method ?? "bank_transfer").replace(/_/g, " ")}
@@ -733,7 +780,7 @@ const WalletPayments = () => {
                         );
                       })}
                       {filteredPayouts.length === 0 && (
-                        <tr><td colSpan={7} className="text-center py-8 text-sm text-muted-foreground">No payouts found.</td></tr>
+                        <tr><td colSpan={8} className="text-center py-8 text-sm text-muted-foreground">No payouts found.</td></tr>
                       )}
                     </tbody>
                   </table>
@@ -828,7 +875,7 @@ const WalletPayments = () => {
           <DialogHeader>
             <DialogTitle>Reject Invoice</DialogTitle>
             <DialogDescription>
-              {rejectPayout && `£${Number(rejectPayout.amount).toFixed(2)} from ${engineerMap.get(rejectPayout.engineer_id) ?? "engineer"}`}
+              {rejectPayout && `${fmtMoney(Number(rejectPayout.amount), rejectPayout.currency || rejectPayout.jobs?.currency || "GBP")} from ${engineerMap.get(rejectPayout.engineer_id) ?? "engineer"}`}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -864,7 +911,7 @@ const WalletPayments = () => {
             </DialogTitle>
             <DialogDescription>
               {selectedPayout &&
-                `${engineerMap.get(selectedPayout.engineer_id) ?? "Engineer"} · £${Number(selectedPayout.amount).toFixed(2)}`}
+                `${engineerMap.get(selectedPayout.engineer_id) ?? "Engineer"} · ${fmtMoney(Number(selectedPayout.amount), selectedPayout.currency || selectedPayout.jobs?.currency || "GBP")}${selectedPayout.partners?.company_name ? ` · Bill to: ${selectedPayout.partners.company_name}` : ""}`}
             </DialogDescription>
           </DialogHeader>
 
@@ -874,12 +921,14 @@ const WalletPayments = () => {
               <div className="rounded-lg border border-border bg-muted/25 p-3.5 grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
                   <p className="text-[11px] text-muted-foreground">Amount</p>
-                  <p className="font-bold text-base">£{Number(selectedPayout.amount).toFixed(2)}</p>
+                  <p className="font-bold text-base">
+                    {fmtMoney(Number(selectedPayout.amount), selectedPayout.currency || selectedPayout.jobs?.currency || "GBP")}
+                  </p>
                 </div>
                 <div>
-                  <p className="text-[11px] text-muted-foreground">Method</p>
-                  <p className="font-medium capitalize">
-                    {(selectedPayout.payout_method ?? "bank_transfer").replace(/_/g, " ")}
+                  <p className="text-[11px] text-muted-foreground">Bill To (Partner)</p>
+                  <p className="font-medium">
+                    {selectedPayout.partners?.company_name ?? "—"}
                   </p>
                 </div>
                 <div>

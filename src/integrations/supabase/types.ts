@@ -2563,11 +2563,13 @@ export type Database = {
         Row: {
           amount: number
           created_at: string
+          currency: string
           description: string | null
           engineer_id: string
           id: string
           job_id: string | null
           notes: string | null
+          partner_id: string | null
           payout_method: string | null
           processed_at: string | null
           processed_by: string | null
@@ -2578,11 +2580,13 @@ export type Database = {
         Insert: {
           amount: number
           created_at?: string
+          currency?: string
           description?: string | null
           engineer_id: string
           id?: string
           job_id?: string | null
           notes?: string | null
+          partner_id?: string | null
           payout_method?: string | null
           processed_at?: string | null
           processed_by?: string | null
@@ -2592,11 +2596,13 @@ export type Database = {
         Update: {
           amount?: number
           created_at?: string
+          currency?: string
           description?: string | null
           engineer_id?: string
           id?: string
           job_id?: string | null
           notes?: string | null
+          partner_id?: string | null
           payout_method?: string | null
           processed_at?: string | null
           processed_by?: string | null
@@ -2616,6 +2622,13 @@ export type Database = {
             columns: ["job_id"]
             isOneToOne: false
             referencedRelation: "jobs_engineer_safe"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "engineer_payouts_partner_id_fkey"
+            columns: ["partner_id"]
+            isOneToOne: false
+            referencedRelation: "partners"
             referencedColumns: ["id"]
           },
         ]

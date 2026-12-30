@@ -49,14 +49,35 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
+const fmtMoney = (amt: number, currency = "GBP") =>
+  new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: currency || "GBP",
+  }).format(Number(amt) || 0);
+
 const EngineerInvoices = () => {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [selectedJobId, setSelectedJobId] = useState("");
+  const [partnerId, setPartnerId] = useState("");
+  const [currency, setCurrency] = useState("GBP");
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
-  const [downloadingSvrId, setDownloadingSvrId] = useState<string | null>(null);
   const [downloadingInvId, setDownloadingInvId] = useState<string | null>(null);
+  const [resendingPayoutId, setResendingPayoutId] = useState<string | null>(null);
+  
+  const { data: partners = [], isLoading: partnersLoading } = useQuery({
+    queryKey: ["engineer-invoice-partners"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("partners")
+        .select("id, company_name, contact_name, email, phone, address_line1, city, region, postcode, country, tax_number")
+        .eq("is_active", true)
+        .order("company_name");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
 
   // This engineer's `engineers` row + profile + bank details for PDF generation
   const { data: engineerRow } = useQuery({
@@ -134,7 +155,9 @@ const EngineerInvoices = () => {
       if (!engineerRow) return [];
       const { data, error } = await supabase
         .from("engineer_payouts")
-        .select("id, amount, status, notes, created_at, processed_at, job_id, jobs(title)")
+        .select(
+          "id, amount, currency, partner_id, status, notes, created_at, processed_at, job_id, jobs(title, currency), partners(company_name, email)"
+        )
         .eq("engineer_id", engineerRow.id)
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -166,78 +189,71 @@ const EngineerInvoices = () => {
     return { fullJob, pdfBlob };
   };
 
-  /** Builds the commercial Engineer Invoice PDF Blob for a payout row. */
   const buildEngineerInvoiceBlob = async (payout: any, preloadedJob?: any) => {
     let jobDetails = preloadedJob ?? payout.jobs ?? null;
     if (!preloadedJob && payout.job_id) {
       const { data: fullJob } = await supabase
         .from("jobs")
-        .select("id, title, service_type, location, completed_at, currency")
+        .select("id, title, service_type, location, completed_at, currency, svr_notes")
         .eq("id", payout.job_id)
         .maybeSingle();
       if (fullJob) jobDetails = fullJob;
     }
 
+    const billedPartner =
+      partners.find((p: any) => p.id === (payout.partner_id || partnerId)) ??
+      payout.partners ??
+      null;
+
+    const invoiceCurrency = payout.currency || jobDetails?.currency || currency || "GBP";
+
     const invoiceBlob = await generateEngineerInvoicePdfBlob({
       payout: {
         ...payout,
+        currency: invoiceCurrency,
         paid_at: payout.processed_at ?? payout.paid_at ?? null,
       },
       engineer: engineerRow || {},
       job: jobDetails,
-    });
+      partner: billedPartner, // pass billed partner into your PDF generator
+    } as any);
 
     return {
       invoiceNumber: formatEngineerInvoiceNumber(payout),
       invoiceBlob,
+      invoiceCurrency,
+      billedPartner,
+      jobDetails,
     };
   };
 
-  const [resendingPayoutId, setResendingPayoutId] = useState<string | null>(null);
-
-  /** Builds both PDFs (Engineer Invoice + SVR) and invokes the `send-svr` Edge Function. */
-  const sendAdminInvoiceAndSvrEmail = async (payout: any) => {
+  const sendAdminInvoiceEmail = async (payout: any) => {
     if (!engineerRow) throw new Error("Engineer profile not found");
     if (!payout?.job_id) throw new Error("No linked job found for this invoice");
 
-    const { fullJob, pdfBlob: svrBlob } = await buildJobSvrBlob(
-      payout.job_id,
-      payout.notes ?? undefined
-    );
-    const { invoiceNumber, invoiceBlob } = await buildEngineerInvoiceBlob(
-      payout,
-      fullJob
-    );
+    const { invoiceNumber, invoiceBlob, invoiceCurrency, billedPartner, jobDetails } =
+      await buildEngineerInvoiceBlob(payout);
 
-    const [svrBase64, invoiceBase64] = await Promise.all([
-      blobToBase64(svrBlob),
-      blobToBase64(invoiceBlob),
-    ]);
-
-    const safeJobSlug = (fullJob.title || "Job")
-      .replace(/[^a-zA-Z0-9_-]+/g, "_")
-      .slice(0, 40);
-
-    const svrFileName = `SVR_${safeJobSlug}_${fullJob.id.slice(0, 8)}.pdf`;
+    const invoiceBase64 = await blobToBase64(invoiceBlob);
     const invoiceFileName = `${invoiceNumber}.pdf`;
 
     const { data: mailRes, error: mailErr } = await supabase.functions.invoke(
-      "send-svr",
+      "send-svr", // keep existing Edge Function name unless you rename it
       {
         body: {
           engineerName: engineerRow.full_name,
           engineerEmail: engineerRow.email,
-          jobTitle: fullJob.title,
-          jobId: fullJob.id,
+          jobTitle: jobDetails?.title ?? "Job",
+          jobId: payout.job_id,
           invoiceNumber,
           amount: Number(payout.amount),
-          currency: (fullJob as any).currency || "GBP",
-          fileName: svrFileName,
-          pdfBase64: svrBase64,
-          attachments: [
-            { filename: invoiceFileName, content: invoiceBase64 },
-            { filename: svrFileName, content: svrBase64 },
-          ],
+          currency: invoiceCurrency,
+          partnerId: billedPartner?.id ?? payout.partner_id ?? null,
+          partnerName: billedPartner?.company_name ?? null,
+          partnerEmail: billedPartner?.email ?? null,
+          fileName: invoiceFileName,
+          pdfBase64: invoiceBase64,
+          attachments: [{ filename: invoiceFileName, content: invoiceBase64 }],
         },
       }
     );
@@ -253,17 +269,19 @@ const EngineerInvoices = () => {
     mutationFn: async () => {
       if (!engineerRow) throw new Error("Engineer profile not found");
       if (!selectedJobId) throw new Error("Select a completed job");
+      if (!partnerId) throw new Error("Select a partner to bill");
       const amt = Number(amount);
       if (!amt || amt <= 0) throw new Error("Enter a valid amount");
 
       const trimmedNotes = description.trim() || null;
 
-      // 1. Insert the payout request and return the created row
       const { data: createdPayout, error: insertError } = await supabase
         .from("engineer_payouts")
         .insert({
           engineer_id: engineerRow.id,
           job_id: selectedJobId,
+          partner_id: partnerId,
+          currency,
           amount: amt,
           notes: trimmedNotes,
           status: "pending",
@@ -275,9 +293,8 @@ const EngineerInvoices = () => {
         throw insertError || new Error("Failed to create payout record");
       }
 
-      // 2. Generate both PDFs and email Admin
       try {
-        const { invoiceNumber } = await sendAdminInvoiceAndSvrEmail(createdPayout);
+        const { invoiceNumber } = await sendAdminInvoiceEmail(createdPayout);
         return { emailSent: true, invoiceNumber };
       } catch (emailErr) {
         console.error("Admin notification email failed:", emailErr);
@@ -290,15 +307,15 @@ const EngineerInvoices = () => {
     },
     onSuccess: (result) => {
       if (result?.emailSent) {
-        toast.success(
-          `Invoice ${result.invoiceNumber} & SVR report emailed to admin`
-        );
+        toast.success(`Invoice ${result.invoiceNumber} emailed to admin`);
       } else {
         toast.warning(
           `Invoice saved, but admin email failed to send: ${result?.emailError ?? "Unknown error"}`
         );
       }
       setSelectedJobId("");
+      setPartnerId("");
+      setCurrency("GBP");
       setAmount("");
       setDescription("");
       qc.invalidateQueries({ queryKey: ["my-payouts", engineerRow?.id] });
@@ -310,7 +327,7 @@ const EngineerInvoices = () => {
   const resendEmailMutation = useMutation({
     mutationFn: async (payout: any) => {
       setResendingPayoutId(payout.id);
-      return sendAdminInvoiceAndSvrEmail(payout);
+      return sendAdminInvoiceEmail(payout);
     },
     onSuccess: (result) => {
       toast.success(
@@ -349,27 +366,27 @@ const EngineerInvoices = () => {
     }
   };
 
-  const handleDownloadSvr = async (payout: any) => {
-    if (!payout?.job_id) {
-      toast.error("No linked job found for this invoice");
-      return;
-    }
-    setDownloadingSvrId(payout.id);
-    try {
-      const { fullJob, pdfBlob } = await buildJobSvrBlob(
-        payout.job_id,
-        payout.notes ?? undefined
-      );
-      const safeJobSlug = (fullJob.title || "Job")
-        .replace(/[^a-zA-Z0-9_-]+/g, "_")
-        .slice(0, 40);
-      triggerDownload(pdfBlob, `SVR_${safeJobSlug}_${fullJob.id.slice(0, 8)}.pdf`);
-    } catch (e: any) {
-      toast.error(e?.message || "Failed to generate SVR PDF");
-    } finally {
-      setDownloadingSvrId(null);
-    }
-  };
+  // const handleDownloadSvr = async (payout: any) => {
+  //   if (!payout?.job_id) {
+  //     toast.error("No linked job found for this invoice");
+  //     return;
+  //   }
+  //   setDownloadingSvrId(payout.id);
+  //   try {
+  //     const { fullJob, pdfBlob } = await buildJobSvrBlob(
+  //       payout.job_id,
+  //       payout.notes ?? undefined
+  //     );
+  //     const safeJobSlug = (fullJob.title || "Job")
+  //       .replace(/[^a-zA-Z0-9_-]+/g, "_")
+  //       .slice(0, 40);
+  //     triggerDownload(pdfBlob, `SVR_${safeJobSlug}_${fullJob.id.slice(0, 8)}.pdf`);
+  //   } catch (e: any) {
+  //     toast.error(e?.message || "Failed to generate SVR PDF");
+  //   } finally {
+  //     setDownloadingSvrId(null);
+  //   }
+  // };
 
   const selectedJob = useMemo(
     () => eligibleJobs.find((j: any) => j.id === selectedJobId),
@@ -400,8 +417,11 @@ const EngineerInvoices = () => {
                 onValueChange={(val) => {
                   setSelectedJobId(val);
                   const job = eligibleJobs.find((j: any) => j.id === val);
-                  if (job && !amount && (job as any).total_price) {
-                    setAmount(String((job as any).total_price));
+                  if (job) {
+                    setCurrency((job as any).currency || "GBP");
+                    if (!amount && (job as any).total_price) {
+                      setAmount(String((job as any).total_price));
+                    }
                   }
                 }}
                 disabled={jobsLoading}
@@ -436,19 +456,57 @@ const EngineerInvoices = () => {
             </div>
 
             <div>
-              <Label htmlFor="eng-amount">
-                Amount {selectedJob && (selectedJob as any).currency ? `(${(selectedJob as any).currency})` : ""}{" "}
-                <span className="text-destructive">*</span>
+              <Label htmlFor="eng-partner">
+                Bill To (Partner) <span className="text-destructive">*</span>
               </Label>
-              <Input
-                id="eng-amount"
-                type="number"
-                min="0.01"
-                step="0.01"
-                placeholder="0.00"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
+              <Select
+                value={partnerId}
+                onValueChange={setPartnerId}
+                disabled={partnersLoading}
+              >
+                <SelectTrigger id="eng-partner">
+                  <SelectValue
+                    placeholder={partnersLoading ? "Loading partners…" : "Select a partner"}
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {partners.map((p: any) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.company_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <Label htmlFor="eng-amount">
+                  Amount <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="eng-amount"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor="eng-currency">Currency</Label>
+                <Select value={currency} onValueChange={setCurrency}>
+                  <SelectTrigger id="eng-currency">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {["GBP", "USD", "EUR", "INR", "AED", "AUD", "CAD"].map((c) => (
+                      <SelectItem key={c} value={c}>{c}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div>
@@ -556,7 +614,7 @@ const EngineerInvoices = () => {
                           Invoice PDF
                         </Button>
 
-                        {p.job_id && (
+                        {/* {p.job_id && (
                           <Button
                             type="button"
                             variant="outline"
@@ -573,10 +631,12 @@ const EngineerInvoices = () => {
                             )}
                             SVR PDF
                           </Button>
-                        )}
+                        )} */}
 
                         <div className="text-right space-y-1 ml-1">
-                          <p className="text-sm font-semibold">£{Number(p.amount).toFixed(2)}</p>
+                          <p className="text-sm font-semibold">
+                            {fmtMoney(Number(p.amount), p.currency || p.jobs?.currency || "GBP")}
+                          </p>
                           <Badge variant="outline" className={cn("text-[10px]", cfg.color)}>
                             {cfg.label}
                           </Badge>

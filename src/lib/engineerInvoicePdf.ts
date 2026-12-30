@@ -4,6 +4,20 @@ import {
   type DocBuildInput,
 } from "@/lib/financialDocs";
 
+export interface EngineerInvoicePartner {
+  id?: string | null;
+  company_name?: string | null;
+  contact_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  address_line1?: string | null;
+  city?: string | null;
+  region?: string | null;
+  postcode?: string | null;
+  country?: string | null;
+  tax_number?: string | null;
+}
+
 export interface EngineerInvoicePdfInput {
   payout: {
     id: string;
@@ -36,9 +50,11 @@ export interface EngineerInvoicePdfInput {
     completed_at?: string | null;
     currency?: string | null;
   } | null;
+  partner?: EngineerInvoicePartner | null;
   billToCompany?: {
     name?: string;
     email?: string;
+    phone?: string;
     address?: string;
   };
 }
@@ -55,8 +71,8 @@ export function formatEngineerInvoiceNumber(payout: {
 export function buildEngineerInvoiceDocInput(
   input: EngineerInvoicePdfInput
 ): DocBuildInput {
-  const { payout, engineer, job, billToCompany } = input;
-  const currency = payout.currency || job?.currency || "GBP";
+  const { payout, engineer, job, partner, billToCompany } = input;
+  const currency = (payout.currency || job?.currency || "GBP").toUpperCase();
   const amount = Number(payout.amount) || 0;
   const isPaid = payout.status === "completed" || payout.status === "released";
 
@@ -67,6 +83,18 @@ export function buildEngineerInvoiceDocInput(
   ]
     .filter(Boolean)
     .join("\n");
+
+  const partnerAddress = partner
+    ? [
+        partner.contact_name ? `Attn: ${partner.contact_name}` : null,
+        partner.address_line1,
+        [partner.city, partner.region, partner.postcode].filter(Boolean).join(", "),
+        partner.country,
+        partner.tax_number ? `Tax ID: ${partner.tax_number}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "";
 
   const lineDescParts = [
     job?.service_type ? `Service Type: ${job.service_type}` : null,
@@ -100,11 +128,19 @@ export function buildEngineerInvoiceDocInput(
       phone: engineer.phone || undefined,
       address: engineerAddress || undefined,
     },
-    to: {
-      name: billToCompany?.name || "FieldFlow Operations",
-      email: billToCompany?.email || undefined,
-      address: billToCompany?.address || undefined,
-    },
+    to: partner
+      ? {
+          name: partner.company_name || billToCompany?.name || "FieldFlow Operations",
+          email: partner.email || billToCompany?.email || undefined,
+          phone: partner.phone || billToCompany?.phone || undefined,
+          address: partnerAddress || billToCompany?.address || undefined,
+        }
+      : {
+          name: billToCompany?.name || "FieldFlow Operations",
+          email: billToCompany?.email || undefined,
+          phone: billToCompany?.phone || undefined,
+          address: billToCompany?.address || undefined,
+        },
     lineItems: [
       {
         name: job?.title || "Field Engineering Services",
